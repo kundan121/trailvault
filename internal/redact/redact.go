@@ -4,6 +4,13 @@
 // It is pattern based: known token formats plus "name = value" assignments
 // for secret-sounding names. It will miss secrets with no recognisable
 // shape, so treat it as a safety net, not a guarantee.
+//
+// Known gaps: an unquoted letters-only value is taken to be code (it looks
+// like cfg.Password), so "DB_PASSWORD = correcthorsebattery" with spaces,
+// or "client_secret: correcthorsebattery" in YAML, is left alone. Only a
+// whole "NAME=value" line counts as a literal. A secret in a URL path, such
+// as a webhook URL, is not caught, and neither is a password that looks
+// exactly like a shell variable ($NAME).
 package redact
 
 import (
@@ -34,7 +41,7 @@ var Rules = []Rule{
 	{Name: "github-token", re: regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})`)},
 	{Name: "gitlab-token", re: regexp.MustCompile(`\bglpat-[A-Za-z0-9_-]{20,}`)},
 	{Name: "aws-access-key", re: regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)},
-	{Name: "aws-secret-key", re: regexp.MustCompile(`(?i)aws_?secret_?access_?key["']?\s*[:=]\s*["']?([A-Za-z0-9/+]{40})`), group: 1},
+	{Name: "aws-secret-key", re: regexp.MustCompile(`(?i)aws_?secret_?access_?key["']?\s*[:=]\s*["']?([A-Za-z0-9/+]{40})(?:[^A-Za-z0-9/+]|$)`), group: 1},
 	{Name: "slack-token", re: regexp.MustCompile(`\bxox[abposr]-[A-Za-z0-9-]{10,}`)},
 	{Name: "stripe-key", re: regexp.MustCompile(`\b(?:sk|rk)_live_[A-Za-z0-9]{20,}`)},
 	{Name: "google-api-key", re: regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}`)},
@@ -135,16 +142,42 @@ func String(s string, rep *Report) string {
 	return b.String()
 }
 
+var (
+	// envRef is a shell variable reference such as $API_KEY.
+	envRef = regexp.MustCompile(`^\$[A-Za-z_][A-Za-z0-9_]*$`)
+	// urlValue is a plain URL with no query or fragment. URLs with a
+	// password in them are caught by the url-password rule instead. A URL
+	// with ?key=value is not skipped, since the query may hold the secret.
+	urlValue = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://[^?#]*$`)
+	// envLine is the start of a .env or shell line, "NAME=" or
+	// "export NAME=", with nothing else before it on the line.
+	envLine = regexp.MustCompile(`^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*=$`)
+)
+
 // looksLikeValue rejects assignments whose right-hand side is code rather
-// than a literal: a function call (os.Getenv("X")) or a bare identifier
-// such as cfg.Password or self.secret (letters, dots and underscores, no
-// digits). A quoted value is always a literal, so it is kept.
+// than a literal: a function call (os.Getenv("X")), a variable reference
+// ($API_KEY), a plain URL, or a bare identifier such as cfg.Password or
+// self.secret (letters, dots and underscores, no digits).
+//
+// Quoted values and whole .env-style lines (DB_PASSWORD=value) are always
+// treated as literals, since that is what `cat .env` prints.
 func looksLikeValue(prev, val, next string) bool {
+	if envRef.MatchString(val) || urlValue.MatchString(val) {
+		return false
+	}
 	if strings.HasSuffix(prev, `"`) || strings.HasSuffix(prev, "'") {
 		return true
 	}
 	if strings.HasPrefix(next, "(") {
 		return false
+	}
+	line := prev[strings.LastIndexByte(prev, '\n')+1:]
+	rest := next
+	if i := strings.IndexByte(rest, '\n'); i >= 0 {
+		rest = rest[:i]
+	}
+	if envLine.MatchString(line) && strings.TrimSpace(rest) == "" {
+		return true
 	}
 	ident, digit := true, false
 	for _, r := range val {
@@ -168,11 +201,23 @@ func overlaps(spans []span, start, end int) bool {
 	return false
 }
 
-// Session returns a redacted copy of s. The original is not changed.
+// Session returns a redacted copy of s, covering the text, tool calls and
+// the metadata (title, project, working directory, branch, file paths and
+// the session file's own path, which for Claude Code encodes the cwd).
+// The original is not changed.
 func Session(s *model.Session, rep *Report) *model.Session {
 	c := *s
+	c.Path = String(s.Path, rep)
 	c.Title = String(s.Title, rep)
-	c.Files = append([]string(nil), s.Files...)
+	c.Project = String(s.Project, rep)
+	c.CWD = String(s.CWD, rep)
+	c.GitBranch = String(s.GitBranch, rep)
+	if s.Files != nil {
+		c.Files = make([]string, len(s.Files))
+		for i, f := range s.Files {
+			c.Files[i] = String(f, rep)
+		}
+	}
 	c.Messages = make([]model.Message, len(s.Messages))
 	for i, m := range s.Messages {
 		m.Text = String(m.Text, rep)

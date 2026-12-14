@@ -103,6 +103,16 @@ func TestMarkdownOptions(t *testing.T) {
 	}
 }
 
+func TestReasoningCannotCloseDetails(t *testing.T) {
+	s := &model.Session{ID: "x", Messages: []model.Message{{
+		Role: model.Assistant, Reasoning: "maybe add </details> or </DETAILS> here", Text: "done",
+	}}}
+	got := Markdown(s, DefaultOptions)
+	if n := strings.Count(strings.ToLower(got), "</details>"); n != 1 {
+		t.Errorf("%d closing tags, want 1:\n%s", n, got)
+	}
+}
+
 func TestFenceOutlastsContent(t *testing.T) {
 	got := fence("a ```` b", "")
 	if !strings.HasPrefix(got, "`````\n") || !strings.HasSuffix(got, "\n`````") {

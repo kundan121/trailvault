@@ -4,6 +4,7 @@ package render
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -24,6 +25,10 @@ type Options struct {
 
 // DefaultOptions are what export and show use unless told otherwise.
 var DefaultOptions = Options{Reasoning: true, ToolLines: 20}
+
+// closeDetails finds a "</details" in reasoning text, which would end the
+// collapsed Thinking block early.
+var closeDetails = regexp.MustCompile(`(?i)<(/details)`)
 
 const timeLayout = "2006-01-02 15:04 UTC"
 
@@ -85,7 +90,7 @@ func Markdown(s *model.Session, o Options) string {
 		}
 		fmt.Fprintf(&b, "\n## %s\n", heading)
 		if o.Reasoning && strings.TrimSpace(m.Reasoning) != "" {
-			fmt.Fprintf(&b, "\n<details><summary>Thinking</summary>\n\n%s\n\n</details>\n", strings.TrimSpace(m.Reasoning))
+			fmt.Fprintf(&b, "\n<details><summary>Thinking</summary>\n\n%s\n\n</details>\n", closeDetails.ReplaceAllString(strings.TrimSpace(m.Reasoning), "&lt;$1"))
 		}
 		if strings.TrimSpace(m.Text) != "" {
 			if m.Role == model.Context {
