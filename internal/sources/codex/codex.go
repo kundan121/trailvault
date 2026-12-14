@@ -54,7 +54,7 @@ const (
 // envelope covers both formats: wrapped lines fill Type/Payload/Timestamp,
 // legacy lines fill the item fields directly (decoded again as an item).
 type envelope struct {
-	Timestamp  time.Time       `json:"timestamp"`
+	Timestamp  string          `json:"timestamp"`
 	Type       string          `json:"type"`
 	Payload    json.RawMessage `json:"payload"`
 	ID         string          `json:"id"`
@@ -62,10 +62,10 @@ type envelope struct {
 }
 
 type meta struct {
-	ID         string    `json:"id"`
-	Timestamp  time.Time `json:"timestamp"`
-	CWD        string    `json:"cwd"`
-	CLIVersion string    `json:"cli_version"`
+	ID         string `json:"id"`
+	Timestamp  string `json:"timestamp"`
+	CWD        string `json:"cwd"`
+	CLIVersion string `json:"cli_version"`
 	Git        *struct {
 		Branch string `json:"branch"`
 	} `json:"git"`
@@ -144,7 +144,8 @@ func (p *parser) line(n int, raw []byte) {
 		p.item(n, raw, p.s.Started)
 		return
 	}
-	p.s.Touch(e.Timestamp)
+	ts := sources.ParseTime(e.Timestamp)
+	p.s.Touch(ts)
 	switch e.Type {
 	case "session_meta":
 		p.meta(e.Payload)
@@ -156,7 +157,7 @@ func (p *parser) line(n int, raw []byte) {
 			p.s.Model = tc.Model
 		}
 	case "response_item":
-		p.item(n, e.Payload, e.Timestamp)
+		p.item(n, e.Payload, ts)
 	}
 	// event_msg duplicates response_item text; compacted and newer types
 	// hold no conversation text.
@@ -179,7 +180,7 @@ func (p *parser) meta(raw json.RawMessage) {
 	if m.Git != nil && p.s.GitBranch == "" {
 		p.s.GitBranch = m.Git.Branch
 	}
-	p.s.Touch(m.Timestamp)
+	p.s.Touch(sources.ParseTime(m.Timestamp))
 }
 
 func (p *parser) item(n int, raw json.RawMessage, ts time.Time) {
@@ -215,6 +216,18 @@ func (p *parser) item(n int, raw json.RawMessage, ts time.Time) {
 		}
 	case "function_call":
 		p.call(ts, it.CallID, it.Name, it.Arguments)
+		// Older Codex ran apply_patch through the shell tool:
+		// {"command":["apply_patch","*** Begin Patch..."]}.
+		if it.Name == "shell" {
+			var args struct {
+				Command []string `json:"command"`
+			}
+			if json.Unmarshal([]byte(it.Arguments), &args) == nil && len(args.Command) >= 2 && args.Command[0] == "apply_patch" {
+				for _, f := range patchFiles(args.Command[1]) {
+					p.s.AddFile(f)
+				}
+			}
+		}
 	case "custom_tool_call":
 		p.call(ts, it.CallID, it.Name, it.Input)
 		if it.Name == "apply_patch" {

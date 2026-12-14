@@ -41,6 +41,13 @@ func TestGolden(t *testing.T) {
 	if win.Title != "npm test fails on Windows with a path error in the snapshot tests. Have a look?" {
 		t.Errorf("title from first real prompt: %q", win.Title)
 	}
+	// Caveat (isMeta), the /model echo and its stdout (no isMeta) are all
+	// context, not prompts.
+	for i := 0; i < 3; i++ {
+		if r := win.Messages[i].Role; r != model.Context {
+			t.Errorf("message %d role %q, want context: %q", i, r, win.Messages[i].Text)
+		}
+	}
 	if c := win.ToolCalls()[0]; !c.IsError {
 		t.Errorf("failed Bash call should be an error: %+v", c)
 	}
@@ -54,8 +61,12 @@ func TestGolden(t *testing.T) {
 	if n := len(broken.Warnings); n != 2 {
 		t.Errorf("broken file: %d warnings, want 2: %v", n, broken.Warnings)
 	}
-	if n := len(broken.Session.Messages); n != 3 {
-		t.Errorf("broken file: %d messages, want 3", n)
+	// The line with a malformed timestamp is kept, with a zero time.
+	if n := len(broken.Session.Messages); n != 4 {
+		t.Fatalf("broken file: %d messages, want 4", n)
+	}
+	if m := broken.Session.Messages[2]; !m.Time.IsZero() || m.Text != "Also keep the old name as a deprecated alias." {
+		t.Errorf("bad-timestamp message: %+v", m)
 	}
 }
 

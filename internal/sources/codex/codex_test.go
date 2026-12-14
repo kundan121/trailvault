@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kundan121/agenttrail/internal/fixtures"
 	"github.com/kundan121/agenttrail/internal/model"
@@ -56,6 +57,33 @@ func TestGolden(t *testing.T) {
 	}
 	if old.Messages[1].Reasoning == "" || len(old.Messages[1].ToolCalls) != 1 {
 		t.Errorf("legacy assistant turn: %+v", old.Messages[1])
+	}
+}
+
+func TestNameTimeIsNotSessionTime(t *testing.T) {
+	path := filepath.Join(fixtures.CodexHome(), "sessions", "2026", "11", "10", "rollout-2026-11-10T14-44-22-019a6f10-3c2b-7a41-8e9d-5b7c6d4e3f22.jsonl")
+	s, warns, err := Source{}.Parse(path)
+	if err != nil || len(warns) != 0 {
+		t.Fatalf("err %v warnings %v", err, warns)
+	}
+	// The file name is local time (UTC+5:30 here); the session starts at the
+	// UTC time inside the file.
+	if want := time.Date(2026, 11, 10, 9, 14, 22, 301e6, time.UTC); !s.Started.Equal(want) {
+		t.Errorf("started %v, want %v", s.Started, want)
+	}
+	if s.Messages[0].Role != model.Context {
+		t.Errorf("user_instructions should be context")
+	}
+	// apply_patch run through the shell tool still records the file.
+	if len(s.Files) != 1 || s.Files[0] != "cmd/acme/main.go" {
+		t.Errorf("files %v", s.Files)
+	}
+	last := s.Messages[len(s.Messages)-1]
+	if last.Role != model.Assistant || !strings.HasPrefix(last.Text, "Added a version variable") {
+		t.Errorf("message with an empty timestamp was lost: %+v", last)
+	}
+	if c := last.ToolCalls[0]; c.Output != "Done!" || c.IsError {
+		t.Errorf("plain-string tool output: %+v", c)
 	}
 }
 

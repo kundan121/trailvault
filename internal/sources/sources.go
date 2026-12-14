@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 
 	"github.com/kundan121/agenttrail/internal/model"
 )
@@ -78,11 +79,15 @@ func Walk(root string, keep func(path string, d fs.DirEntry) bool) ([]string, er
 	var out []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			// Skip unreadable directories rather than failing the whole scan.
-			if d != nil && d.IsDir() && path != root {
+			// Skip unreadable entries rather than failing the whole scan.
+			// Only an unreadable root is an error.
+			if path == root {
+				return err
+			}
+			if d != nil && d.IsDir() {
 				return fs.SkipDir
 			}
-			return err
+			return nil
 		}
 		if !d.IsDir() && keep(path, d) {
 			out = append(out, path)
@@ -91,6 +96,20 @@ func Walk(root string, keep func(path string, d fs.DirEntry) bool) ([]string, er
 	})
 	sort.Strings(out)
 	return out, err
+}
+
+// ParseTime parses an RFC 3339 timestamp. A missing or malformed value gives
+// the zero time instead of an error, so one bad field doesn't cost the
+// whole line.
+func ParseTime(s string) time.Time {
+	if s == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}
+	}
+	return t.UTC()
 }
 
 // HomeDir returns the value of env if set, else ~/<dir>.

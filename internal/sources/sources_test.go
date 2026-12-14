@@ -54,3 +54,17 @@ func TestHomeDir(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestParseTime(t *testing.T) {
+	if got := ParseTime("2026-11-02T10:15:03.120Z"); got.Year() != 2026 || got.Nanosecond() != 120e6 {
+		t.Errorf("got %v", got)
+	}
+	if got := ParseTime("2026-11-02T15:45:03+05:30"); got.Hour() != 10 || got.Location().String() != "UTC" {
+		t.Errorf("offset not converted to UTC: %v", got)
+	}
+	for _, bad := range []string{"", "not-a-timestamp", "2026-11-02"} {
+		if !ParseTime(bad).IsZero() {
+			t.Errorf("ParseTime(%q) should be zero", bad)
+		}
+	}
+}

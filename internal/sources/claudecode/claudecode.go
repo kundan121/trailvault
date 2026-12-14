@@ -45,7 +45,7 @@ type line struct {
 	CWD         string          `json:"cwd"`
 	GitBranch   string          `json:"gitBranch"`
 	Version     string          `json:"version"`
-	Timestamp   time.Time       `json:"timestamp"`
+	Timestamp   string          `json:"timestamp"`
 	Summary     string          `json:"summary"`
 	Message     json.RawMessage `json:"message"`
 }
@@ -142,7 +142,8 @@ func (p *parser) line(n int, raw []byte) {
 	if l.Version != "" {
 		s.CLIVersion = l.Version
 	}
-	s.Touch(l.Timestamp)
+	ts := sources.ParseTime(l.Timestamp)
+	s.Touch(ts)
 
 	var m message
 	if len(l.Message) == 0 || json.Unmarshal(l.Message, &m) != nil {
@@ -150,22 +151,36 @@ func (p *parser) line(n int, raw []byte) {
 		return
 	}
 	if l.Type == "user" {
-		p.user(n, l, m)
+		p.user(n, l, m, ts)
 	} else {
-		p.assistant(n, l, m)
+		p.assistant(n, l, m, ts)
 	}
 }
 
-func (p *parser) user(n int, l line, m message) {
-	p.apiID = ""
-	role := model.User
-	if l.IsMeta {
-		role = model.Context
+// commandMarkup starts the user lines Claude Code writes for slash commands
+// and their output. Only some versions mark these isMeta, so the text is
+// checked too.
+var commandMarkup = []string{"<command-name>", "<command-message>", "<local-command-stdout>", "<local-command-stderr>"}
+
+func roleFor(text string, isMeta bool) model.Role {
+	if isMeta {
+		return model.Context
 	}
+	t := strings.TrimSpace(text)
+	for _, tag := range commandMarkup {
+		if strings.HasPrefix(t, tag) {
+			return model.Context
+		}
+	}
+	return model.User
+}
+
+func (p *parser) user(n int, l line, m message, ts time.Time) {
+	p.apiID = ""
 	// Plain string content.
 	var text string
 	if json.Unmarshal(m.Content, &text) == nil {
-		p.add(model.Message{ID: l.UUID, Role: role, Time: l.Timestamp, Text: text})
+		p.add(model.Message{ID: l.UUID, Role: roleFor(text, l.IsMeta), Time: ts, Text: text})
 		return
 	}
 	var blocks []block
@@ -188,11 +203,12 @@ func (p *parser) user(n int, l line, m message) {
 	}
 	// A line of only tool results isn't something the person typed.
 	if len(texts) > 0 {
-		p.add(model.Message{ID: l.UUID, Role: role, Time: l.Timestamp, Text: strings.Join(texts, "\n\n")})
+		text := strings.Join(texts, "\n\n")
+		p.add(model.Message{ID: l.UUID, Role: roleFor(text, l.IsMeta), Time: ts, Text: text})
 	}
 }
 
-func (p *parser) assistant(n int, l line, m message) {
+func (p *parser) assistant(n int, l line, m message, ts time.Time) {
 	var blocks []block
 	if err := json.Unmarshal(m.Content, &blocks); err != nil {
 		p.warn(n, "assistant content is not a block list")
@@ -203,7 +219,7 @@ func (p *parser) assistant(n int, l line, m message) {
 	}
 	last := len(p.s.Messages) - 1
 	if m.ID == "" || m.ID != p.apiID || last < 0 || p.s.Messages[last].Role != model.Assistant {
-		p.add(model.Message{ID: l.UUID, Role: model.Assistant, Time: l.Timestamp})
+		p.add(model.Message{ID: l.UUID, Role: model.Assistant, Time: ts})
 		last++
 	}
 	cur := &p.s.Messages[last]

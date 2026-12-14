@@ -79,7 +79,7 @@ Fields on `user` and `assistant` lines:
 | `isSidechain` | `true` for sub-agent (Task tool) messages |
 | `agentId` | On sub-agent lines in `agent-*.jsonl` files |
 | `userType` | `external` for normal use |
-| `isMeta` | `true` for synthetic user lines (slash command echoes and so on). Not real prompts |
+| `isMeta` | `true` for some synthetic user lines (e.g. the "Caveat: …" line before a slash command). Not set on every synthetic line; see Quirks |
 | `message` | The API message. See below |
 | `requestId` | On `assistant` lines |
 | `toolUseResult` | On tool-result `user` lines. Structured tool output; shape depends on the tool and can be a plain string |
@@ -104,12 +104,19 @@ Fields on `user` and `assistant` lines:
 - **One response is split over several lines.** Lines that share
   `message.id` are parts of the same response (thinking on one line, text
   plus tool call on the next). Each line has its own `uuid`. The reader
-  merges by `message.id` for display but indexes all the text.
+  merges by `message.id` for display but indexes all the text. A user line
+  between two chunks (which I haven't seen happen) would split the response
+  into two messages. That's harmless.
 - `usage` repeats on every chunk of a response, so don't sum it per line.
 - Tool results come back as `user` lines. A `user` line whose content is
   only `tool_result` blocks isn't something the person typed.
-- Slash commands show up as `isMeta` user lines with
-  `<command-name>…</command-name>` markup.
+- Slash commands come as several user lines: a "Caveat: …" line marked
+  `isMeta`, then the `<command-name>…</command-name>` echo and a
+  `<local-command-stdout>…</local-command-stdout>` line, which are **not**
+  marked `isMeta`. The reader treats lines that start with that markup as
+  context, whatever `isMeta` says.
+- A missing or malformed `timestamp` doesn't drop the line. The message is
+  kept with no time.
 - Sub-agent transcripts sit in separate `agent-*.jsonl` files. Their
   `sessionId` is the parent's, so they get attached to the parent session.
 - If the CLI dies mid-write, the last line can be cut off with no trailing
@@ -166,7 +173,7 @@ anything else it doesn't know.
 | `message` | `role` (`user`, `assistant`, `developer`), `content`: list of `input_text` / `output_text` (`text`) or `input_image` |
 | `reasoning` | `summary`: list of `summary_text` (`text`); `encrypted_content` is opaque, so only the summary is readable |
 | `function_call` | `name` (e.g. `shell`), `arguments` (**a JSON string**, not an object), `call_id` |
-| `function_call_output` | `call_id`, `output` (usually a JSON string holding `output` and `metadata.exit_code`) |
+| `function_call_output` | `call_id`, `output`: a JSON string holding `output` and `metadata.exit_code` for the shell tool, plain text for some other tools, a list of content items in newer versions |
 | `custom_tool_call` | `name` (e.g. `apply_patch`), `input` (string), `call_id` |
 | `custom_tool_call_output` | `call_id`, `output` |
 | `local_shell_call`, `web_search_call` | Older/other tool call shapes |
@@ -192,10 +199,16 @@ anything else it doesn't know.
   `<environment_context>…</environment_context>` and, in some versions,
   `<user_instructions>…</user_instructions>` (AGENTS.md contents) as `user`
   messages. They're tagged as context, not prompts.
-- `function_call.arguments` and `*_output.output` are JSON encoded inside a
-  string. Decode them a second time to get the shell command or exit code.
+- `function_call.arguments` is JSON encoded inside a string, and so is
+  `*_output.output` for the shell tool. Decode them a second time to get the
+  shell command or exit code. If the output isn't JSON, use it as plain text.
 - Files touched come from `apply_patch` inputs (`*** Update File: <path>`,
-  `*** Add File:`, `*** Delete File:`).
+  `*** Add File:`, `*** Delete File:`). Newer versions send `apply_patch` as
+  a `custom_tool_call`. Older ones run it through the shell tool as
+  `{"command":["apply_patch","*** Begin Patch…"]}`.
+- The date in the file name is local time, so it can differ from the UTC
+  `session_meta` timestamp, even by a day. The reader never takes times from
+  the file name.
 - If the CLI is killed the last line can be cut off with no trailing newline.
 
 ### Legacy format (early 2025)
@@ -224,11 +237,12 @@ file. I haven't seen a sample I can trust, so v0.1 doesn't read those.
 | File | What it covers |
 |---|---|
 | `claude/projects/-home-dev-acme-api/7c1e4b2a-…4b01.jsonl` | Linux path; `summary` and `file-history-snapshot` lines; thinking, text and tool calls split across lines with the same `message.id`; Read and Edit tool calls with `toolUseResult` |
-| `claude/projects/-home-dev-acme-api/e4f5a6b7-…a703.jsonl` | Schema drift and damage: unknown top-level field, unknown content block, unknown line type, blank line, non-JSON line, truncated last line |
-| `claude/projects/C--Users-dev-acme-web/b2d4f6a8-…3d02.jsonl` | Windows path; older CLI version; `isMeta` slash-command line; failing `Bash` tool result (`is_error`); `Task` sub-agent call; `tool_result` content as a block list |
+| `claude/projects/-home-dev-acme-api/e4f5a6b7-…a703.jsonl` | Schema drift and damage: unknown top-level field, unknown content block, unknown line type, blank line, a line with a malformed `timestamp` (kept), non-JSON line, truncated last line |
+| `claude/projects/C--Users-dev-acme-web/b2d4f6a8-…3d02.jsonl` | Windows path; older CLI version; slash-command lines (`isMeta` caveat, command echo and stdout without it); failing `Bash` tool result (`is_error`); `Task` sub-agent call; `tool_result` content as a block list |
 | `claude/projects/C--Users-dev-acme-web/agent-3f2a9c1d.jsonl` | Sub-agent transcript (`isSidechain`, `agentId`, parent's `sessionId`) |
 | `codex/sessions/2026/11/03/rollout-…2a11.jsonl` | Current wrapped format: `session_meta` with git, `turn_context`, environment context message, duplicated `event_msg`s, reasoning, `shell` call and output, `apply_patch` custom tool call, `token_count`, `task_complete`, truncated last line |
 | `codex/sessions/2025/05/07/rollout-…ae0e.jsonl` | Legacy unwrapped format with `record_type: state` lines |
+| `codex/sessions/2026/11/10/rollout-…3f22.jsonl` | File name time (local, UTC+5:30) differs from the UTC meta time; `<user_instructions>` context; `apply_patch` run through `shell`; plain-text tool output; a line with an empty `timestamp` (kept) |
 
 `internal/fixtures` has tests that check each fixture parses (except the
 lines that are broken on purpose), that the file layout and ids match the

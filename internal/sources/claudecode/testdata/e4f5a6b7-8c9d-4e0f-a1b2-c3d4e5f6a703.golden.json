@@ -25,6 +25,12 @@
         "text": "Renaming loadCfg to LoadConfig in config/config.go and its three callers."
       },
       {
+        "id": "7c0e0004-0000-4000-8000-0000000000b1",
+        "role": "user",
+        "time": "0001-01-01T00:00:00Z",
+        "text": "Also keep the old name as a deprecated alias."
+      },
+      {
         "id": "7c0e0004-0000-4000-8000-000000000003",
         "role": "user",
         "time": "2026-11-20T14:41:10.22Z",
@@ -35,12 +41,12 @@
   "warnings": [
     {
       "path": "claude/projects/-home-dev-acme-api/e4f5a6b7-8c9d-4e0f-a1b2-c3d4e5f6a703.jsonl",
-      "line": 5,
+      "line": 6,
       "msg": "not valid JSON: invalid character '<' looking for beginning of value"
     },
     {
       "path": "claude/projects/-home-dev-acme-api/e4f5a6b7-8c9d-4e0f-a1b2-c3d4e5f6a703.jsonl",
-      "line": 7,
+      "line": 8,
       "msg": "not valid JSON: unexpected end of JSON input"
     }
   ]
