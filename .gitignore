@@ -1,0 +1,5 @@
+/agenttrail
+/agenttrail.exe
+/dist/
+*.test
+*.out
