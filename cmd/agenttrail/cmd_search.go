@@ -16,7 +16,7 @@ With no words, lists sessions newest first. Run "agenttrail index" first.`, a.st
 	db := dbFlag(fs)
 	agent := fs.String("agent", "", "only this agent: claude or codex")
 	project := fs.String("project", "", "only sessions whose project name or directory contains this")
-	since := fs.String("since", "", "only sessions active since: 24h, 7d, 2w or 2026-11-01")
+	since := fs.String("since", "", "only sessions active since: 24h, 7d, 2w or 2026-11-01 (sessions with no timestamps are left out)")
 	limit := fs.Int("limit", 20, "maximum results")
 	raw := fs.Bool("raw", false, "pass the query to SQLite FTS5 as is (OR, NOT, NEAR, column:term)")
 	asJSON := fs.Bool("json", false, "print results as JSON")

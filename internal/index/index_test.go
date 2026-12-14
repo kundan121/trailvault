@@ -1,6 +1,7 @@
 package index
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/kundan121/agenttrail/internal/fixtures"
 	"github.com/kundan121/agenttrail/internal/model"
+	"github.com/kundan121/agenttrail/internal/sources"
 	"github.com/kundan121/agenttrail/internal/sources/claudecode"
 	"github.com/kundan121/agenttrail/internal/sources/codex"
 )
@@ -75,7 +77,7 @@ func TestUpdateIsIncremental(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Scanned != 6 || res.Indexed != 6 || res.Failed != 0 {
+	if res.Scanned != 7 || res.Indexed != 7 || res.Failed != 0 {
 		t.Fatalf("first update: %+v", res)
 	}
 	if len(res.Warnings) != 3 {
@@ -86,7 +88,7 @@ func TestUpdateIsIncremental(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Indexed != 0 || res.Unchanged != 6 {
+	if res.Indexed != 0 || res.Unchanged != 7 {
 		t.Fatalf("second update should skip everything: %+v", res)
 	}
 
@@ -105,7 +107,7 @@ func TestUpdateIsIncremental(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Indexed != 1 || res.Unchanged != 5 {
+	if res.Indexed != 1 || res.Unchanged != 6 {
 		t.Fatalf("after append: %+v", res)
 	}
 	hits, err := e.ix.Search(Query{Text: "zanzibarquux"})
@@ -128,7 +130,7 @@ func TestUpdateIsIncremental(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Sessions != 5 || st.ByAgent["codex"] != 2 {
+	if st.Sessions != 6 || st.ByAgent["codex"] != 3 {
 		t.Errorf("stats %+v", st)
 	}
 
@@ -136,7 +138,7 @@ func TestUpdateIsIncremental(t *testing.T) {
 	if _, err := e.ix.Update(e.roots[1:]); err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := e.ix.Stats(); st.Sessions != 5 {
+	if st, _ := e.ix.Stats(); st.Sessions != 6 {
 		t.Errorf("partial update removed other roots: %+v", st)
 	}
 }
@@ -203,7 +205,7 @@ func TestSearch(t *testing.T) {
 
 	// No text: newest first, with filters.
 	all, err := e.ix.Search(Query{})
-	if err != nil || len(all) != 6 {
+	if err != nil || len(all) != 7 {
 		t.Fatalf("list all: %d %v", len(all), err)
 	}
 	for i := 1; i < len(all); i++ {
@@ -215,7 +217,7 @@ func TestSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(recent) != 3 { // auth, broken claude file, codex current
+	if len(recent) != 4 { // auth, broken claude file, both newer codex files
 		t.Errorf("since filter: %v", ids(recent))
 	}
 	if n, _ := e.ix.Search(Query{Limit: 2}); len(n) != 2 {
@@ -227,6 +229,69 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+// failingSource wraps a real source and can fail Discover or Parse.
+type failingSource struct {
+	sources.Source
+	discoverErr error
+	parseErr    map[string]error
+}
+
+func (f failingSource) Discover(root string) ([]string, error) {
+	if f.discoverErr != nil {
+		return nil, f.discoverErr
+	}
+	return f.Source.Discover(root)
+}
+
+func (f failingSource) Parse(path string) (*model.Session, []sources.Warning, error) {
+	if err := f.parseErr[path]; err != nil {
+		return nil, nil, err
+	}
+	return f.Source.Parse(path)
+}
+
+func TestFailedReparseDropsStaleEntry(t *testing.T) {
+	e := setup(t)
+	if _, err := e.ix.Update(e.roots); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(e.claude, "projects", "-home-dev-acme-api", "7c1e4b2a-3d5f-4e6a-9b8c-0d1e2f3a4b01.jsonl")
+	// Change the file so it gets parsed again, and make that parse fail.
+	future := time.Now().Add(time.Hour)
+	if err := os.Chtimes(path, future, future); err != nil {
+		t.Fatal(err)
+	}
+	src := failingSource{Source: claudecode.Source{}, parseErr: map[string]error{path: errors.New("read error")}}
+	res, err := e.ix.Update([]Root{{src, e.claude}, e.roots[1]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Failed != 1 {
+		t.Fatalf("want 1 failure, got %+v", res)
+	}
+	if hits, _ := e.ix.Search(Query{Text: "tokenTTL"}); len(hits) != 0 {
+		t.Errorf("stale content still searchable: %v", ids(hits))
+	}
+}
+
+func TestUnreadableRootDoesNotStopOthers(t *testing.T) {
+	e := setup(t)
+	if _, err := e.ix.Update(e.roots); err != nil {
+		t.Fatal(err)
+	}
+	src := failingSource{Source: claudecode.Source{}, discoverErr: errors.New("permission denied")}
+	res, err := e.ix.Update([]Root{{src, e.claude}, e.roots[1]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Failed != 1 || res.Unchanged != 3 {
+		t.Errorf("want the codex root scanned despite the bad claude root: %+v", res)
+	}
+	// The unscanned root's sessions stay in the index.
+	if st, _ := e.ix.Stats(); st.ByAgent["claude-code"] != 4 {
+		t.Errorf("claude sessions dropped: %+v", st)
+	}
+}
 func TestSchemaChangeRebuilds(t *testing.T) {
 	e := setup(t)
 	if _, err := e.ix.Update(e.roots); err != nil {
@@ -241,7 +306,7 @@ func TestSchemaChangeRebuilds(t *testing.T) {
 	if st, _ := e.ix.Stats(); st.Sessions != 0 {
 		t.Errorf("old index should be dropped, has %d sessions", st.Sessions)
 	}
-	if res, _ := e.ix.Update(e.roots); res.Indexed != 6 {
+	if res, _ := e.ix.Update(e.roots); res.Indexed != 7 {
 		t.Errorf("rebuild indexed %d", res.Indexed)
 	}
 }

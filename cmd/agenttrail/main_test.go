@@ -66,7 +66,7 @@ func TestIndexAndSearch(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("index failed: %d %s", code, errs)
 	}
-	if !strings.Contains(out, "6 sessions in the index (claude-code 4, codex 2)") || !strings.Contains(out, "skipped 3 unreadable lines") {
+	if !strings.Contains(out, "7 sessions in the index (claude-code 4, codex 3)") || !strings.Contains(out, "skipped 3 unreadable lines") {
 		t.Errorf("index output:\n%s", out)
 	}
 	code, out, _ = runCmd(t, append([]string{"index", "-v", "--json"}, dirs...)...)
@@ -79,7 +79,7 @@ func TestIndexAndSearch(t *testing.T) {
 			Unchanged int `json:"unchanged"`
 		} `json:"update"`
 	}
-	if err := json.Unmarshal([]byte(out), &res); err != nil || res.Sessions != 6 || res.Update.Unchanged != 6 {
+	if err := json.Unmarshal([]byte(out), &res); err != nil || res.Sessions != 7 || res.Update.Unchanged != 7 {
 		t.Errorf("index --json: %v %s", err, out)
 	}
 

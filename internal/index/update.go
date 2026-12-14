@@ -49,7 +49,11 @@ func (ix *Index) Update(roots []Root) (UpdateResult, error) {
 	for _, r := range roots {
 		files, err := r.Source.Discover(r.Dir)
 		if err != nil {
-			return res, err
+			// One unreadable root shouldn't stop the other agents. Its
+			// entries stay in the index because the root wasn't scanned.
+			res.Failed++
+			res.Warnings = append(res.Warnings, sources.Warning{Path: r.Dir, Msg: "cannot scan: " + err.Error()})
+			continue
 		}
 		scannedDirs = append(scannedDirs, r.Dir)
 		for _, f := range files {
@@ -113,6 +117,11 @@ func (ix *Index) Update(roots []Root) (UpdateResult, error) {
 		if p.err != nil {
 			res.Failed++
 			res.Warnings = append(res.Warnings, sources.Warning{Path: p.path, Msg: p.err.Error()})
+			// Don't keep serving the old content of a file we can no
+			// longer read.
+			if err := b.Remove(p.path); err != nil {
+				firstErr = err
+			}
 			continue
 		}
 		res.Warnings = append(res.Warnings, p.warn...)

@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: go.mod is tidy
+        run: go mod tidy && git diff --exit-code go.mod go.sum
       - run: go vet ./...
       - uses: golangci/golangci-lint-action@v8
         with:
