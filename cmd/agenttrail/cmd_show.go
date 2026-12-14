@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/kundan121/agenttrail/internal/index"
 	"github.com/kundan121/agenttrail/internal/model"
 	"github.com/kundan121/agenttrail/internal/redact"
 	"github.com/kundan121/agenttrail/internal/render"
@@ -38,7 +39,12 @@ func loadSession(dbPath, ref string) (*model.Session, error) {
 	}
 	if len(hits) > 1 && hits[0].ID != ref {
 		var b strings.Builder
-		fmt.Fprintf(&b, "%q matches %d sessions, use more of the id:", ref, len(hits))
+		n := fmt.Sprint(len(hits))
+		if len(hits) > index.FindLimit {
+			n = fmt.Sprintf("more than %d", index.FindLimit)
+			hits = hits[:index.FindLimit]
+		}
+		fmt.Fprintf(&b, "%q matches %s sessions, use more of the id:", ref, n)
 		for _, h := range hits {
 			fmt.Fprintf(&b, "\n  %s  %s", h.ID, h.Title)
 		}

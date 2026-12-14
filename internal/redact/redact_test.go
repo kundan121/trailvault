@@ -64,10 +64,31 @@ func TestAssignmentValues(t *testing.T) {
 		`secret: cfg.ClientSecret`:       false, // identifier
 		`password = os.Getenv("X")`:      false, // call
 		`passwd=getpass()`:               false,
+		// .env / shell lines are literals even when letters only.
+		`DB_PASSWORD=` + "correcthorsebattery":            true,
+		"export API_KEY=" + "correcthorsebattery\nNEXT=1": true,
+		"  CLIENT_SECRET=" + "correcthorsebattery  ":      true,
+		`x.password=cfg.dbPassword`:                       true, // .properties line
+		`if password=cfg.dbPassword then`:                 false,
+		`api_key=$API_KEY_VALUE`:                          false, // variable reference
+		`export TOKEN_SECRET=$OTHER_SECRET`:               false,
+		`password_reset_url: https://example.com/reset`:   false, // plain URL
+		"AWS_SECRET_ACCESS_KEY=" + rep("A", 40) + "TAIL":  true,
 	} {
 		if got := String(in, nil) != in; got != want {
 			t.Errorf("%q: redacted=%v, want %v", in, got, want)
 		}
+	}
+}
+
+func TestAWSSecretKeyNoTail(t *testing.T) {
+	in := "aws_secret_access_key = " + rep("Ab1/", 10) + "\n"
+	if got := String(in, nil); got != "aws_secret_access_key = [REDACTED:aws-secret-key]\n" {
+		t.Errorf("got %q", got)
+	}
+	in = "aws_secret_access_key = " + rep("Ab1/", 11)
+	if got := String(in, nil); strings.Contains(got, "Ab1/") {
+		t.Errorf("part of a longer value left: %q", got)
 	}
 }
 
@@ -114,6 +135,8 @@ func TestSessionCopies(t *testing.T) {
 	tok := fakes()["github-token"]
 	s := &model.Session{
 		Title: "push with " + tok,
+		CWD:   "/tmp/" + tok, Project: tok, GitBranch: "fix/" + tok,
+		Files: []string{"/tmp/" + tok + "/a.go"},
 		Messages: []model.Message{{
 			Role: model.User, Text: "use " + tok,
 			ToolCalls: []model.ToolCall{{Name: "Bash", Input: "export GH=" + tok, Output: tok}},
@@ -121,13 +144,13 @@ func TestSessionCopies(t *testing.T) {
 	}
 	var r Report
 	c := Session(s, &r)
-	if r.Total() != 4 {
-		t.Errorf("redacted %d, want 4", r.Total())
+	if r.Total() != 8 {
+		t.Errorf("redacted %d, want 8", r.Total())
 	}
-	if strings.Contains(c.Title+c.Messages[0].Text+c.Messages[0].ToolCalls[0].Input+c.Messages[0].ToolCalls[0].Output, tok) {
+	if strings.Contains(c.Title+c.CWD+c.Project+c.GitBranch+c.Files[0]+c.Messages[0].Text+c.Messages[0].ToolCalls[0].Input+c.Messages[0].ToolCalls[0].Output, tok) {
 		t.Error("token left in copy")
 	}
-	if !strings.Contains(s.Messages[0].ToolCalls[0].Output, tok) {
+	if !strings.Contains(s.Messages[0].ToolCalls[0].Output, tok) || !strings.Contains(s.Files[0], tok) {
 		t.Error("original was modified")
 	}
 }
