@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/kundan121/agenttrail/internal/filter"
 	"github.com/kundan121/agenttrail/internal/index"
 	"github.com/kundan121/agenttrail/internal/model"
 	"github.com/kundan121/agenttrail/internal/sources/claudecode"
@@ -101,41 +101,14 @@ func (r rootFlags) roots() ([]index.Root, error) {
 	return []index.Root{{Source: cc, Dir: claudeDir}, {Source: cx, Dir: codexDir}}, nil
 }
 
-// parseAgent accepts the agent names people are likely to type.
-func parseAgent(s string) (model.Agent, error) {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "":
-		return "", nil
-	case "claude", "claude-code", "claudecode", "cc":
-		return model.ClaudeCode, nil
-	case "codex":
-		return model.Codex, nil
-	}
-	return "", fmt.Errorf("unknown agent %q (use claude or codex)", s)
-}
+// parseAgent and parseSince are the CLI flag versions of the filter
+// package's parsers.
+func parseAgent(s string) (model.Agent, error) { return filter.Agent(s) }
 
-// parseSince accepts a relative age (30m, 24h, 7d, 2w) or a date
-// (2026-11-01, local time).
 func parseSince(s string, now time.Time) (time.Time, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return time.Time{}, nil
+	t, err := filter.Since(s, now)
+	if err != nil {
+		return t, errors.New(strings.Replace(err.Error(), "bad since", "bad --since", 1))
 	}
-	if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
-		return t, nil
-	}
-	if n := len(s); n > 1 && (s[n-1] == 'd' || s[n-1] == 'w') {
-		num, err := strconv.Atoi(s[:n-1])
-		if err == nil && num >= 0 {
-			days := num
-			if s[n-1] == 'w' {
-				days *= 7
-			}
-			return now.AddDate(0, 0, -days), nil
-		}
-	}
-	if d, err := time.ParseDuration(s); err == nil && d >= 0 {
-		return now.Add(-d), nil
-	}
-	return time.Time{}, errors.New("bad --since " + strconv.Quote(s) + " (use e.g. 24h, 7d, 2w or 2026-11-01)")
+	return t, nil
 }
