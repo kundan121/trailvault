@@ -90,16 +90,19 @@ func TestFixturesParse(t *testing.T) {
 }
 
 // claudeSlug is how Claude Code names a project directory: every character
-// that is not an ASCII letter or digit becomes '-'.
+// that is not an ASCII letter or digit becomes '-'. It works per rune.
+// Claude Code is JavaScript, so a character outside the Basic Multilingual
+// Plane probably becomes two dashes there (one per UTF-16 unit). No fixture
+// has one, and the readers take the real path from cwd, not the dir name.
 func claudeSlug(cwd string) string {
-	b := []byte(cwd)
-	for i, c := range b {
+	r := []rune(cwd)
+	for i, c := range r {
 		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 		if !alnum {
-			b[i] = '-'
+			r[i] = '-'
 		}
 	}
-	return string(b)
+	return string(r)
 }
 
 func TestClaudeLayout(t *testing.T) {
@@ -111,14 +114,20 @@ func TestClaudeLayout(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Base(filepath.Dir(path))
 			base := strings.TrimSuffix(filepath.Base(path), ".jsonl")
+			withCWD := 0
 			for _, l := range lines(t, path) {
 				var rec struct {
 					CWD       string `json:"cwd"`
 					SessionID string `json:"sessionId"`
 					Sidechain bool   `json:"isSidechain"`
+					AgentID   string `json:"agentId"`
 				}
 				if json.Unmarshal(l, &rec) != nil || rec.CWD == "" {
 					continue
+				}
+				withCWD++
+				if strings.HasPrefix(base, "agent-") && rec.AgentID != strings.TrimPrefix(base, "agent-") {
+					t.Errorf("agentId %q does not match file name %q", rec.AgentID, base)
 				}
 				if got := claudeSlug(rec.CWD); got != dir {
 					t.Errorf("cwd %q gives dir %q, file is in %q", rec.CWD, got, dir)
@@ -130,6 +139,9 @@ func TestClaudeLayout(t *testing.T) {
 				} else if rec.SessionID != base {
 					t.Errorf("sessionId %q does not match file name %q", rec.SessionID, base)
 				}
+			}
+			if withCWD == 0 {
+				t.Errorf("no line with a cwd, so the layout can't be checked")
 			}
 		})
 	}
@@ -151,7 +163,11 @@ func TestCodexLayout(t *testing.T) {
 			if want := "codex/sessions/" + m[1] + "/" + m[2] + "/" + m[3] + "/"; !strings.HasPrefix(name, want) {
 				t.Errorf("file should be under %s", want)
 			}
-			first := lines(t, path)[0]
+			ls := lines(t, path)
+			if len(ls) == 0 {
+				t.Fatal("empty fixture")
+			}
+			first := ls[0]
 			// Current format: {"timestamp","type":"session_meta","payload":{"id",...}}.
 			// Legacy format: the first line is the meta object itself.
 			var wrapped struct {
