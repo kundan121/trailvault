@@ -354,3 +354,25 @@ func TestUnder(t *testing.T) {
 		t.Error("parent dir counted as under")
 	}
 }
+
+func TestFind(t *testing.T) {
+	e := setup(t)
+	if _, err := e.ix.Update(e.roots); err != nil {
+		t.Fatal(err)
+	}
+	const win = "b2d4f6a8-1c3e-4a5b-8d7f-9e0a1b2c3d02"
+	// The exact id comes first even though the sub-agent shares the prefix.
+	hits, err := e.ix.Find(win)
+	if err != nil || len(hits) != 2 || hits[0].ID != win {
+		t.Fatalf("exact: %v %v", ids(hits), err)
+	}
+	if hits, _ := e.ix.Find("7c1e"); len(hits) != 1 {
+		t.Errorf("prefix: %v", ids(hits))
+	}
+	// LIKE wildcards in the input are literal.
+	for _, ref := range []string{"%", "_", "7c1e%", ""} {
+		if hits, _ := e.ix.Find(ref); len(hits) != 0 {
+			t.Errorf("Find(%q) = %v, want nothing", ref, ids(hits))
+		}
+	}
+}

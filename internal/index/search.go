@@ -1,6 +1,7 @@
 package index
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -88,7 +89,7 @@ func (ix *Index) Search(q Query) ([]Hit, error) {
 		args = append(args, q.Since.UnixMilli())
 	}
 
-	cols := `s.id, s.parent_id, s.agent, s.title, s.project, s.cwd, s.model, s.started, s.ended, s.messages, s.files, s.path`
+	cols := hitColumns
 	var sqlText string
 	if match != "" {
 		// Two stages: rank every match with bm25 and keep the top rows, then
@@ -127,6 +128,14 @@ func (ix *Index) Search(q Query) ([]Hit, error) {
 		}
 		return nil, err
 	}
+	return collectHits(rows)
+}
+
+// hitColumns are the sessions columns every Hit query selects, followed by
+// a snippet and a score.
+const hitColumns = `s.id, s.parent_id, s.agent, s.title, s.project, s.cwd, s.model, s.started, s.ended, s.messages, s.files, s.path`
+
+func collectHits(rows *sql.Rows) ([]Hit, error) {
 	defer func() { _ = rows.Close() }()
 	var hits []Hit
 	for rows.Next() {
