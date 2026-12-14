@@ -1,0 +1,47 @@
+{
+  "session": {
+    "id": "e4f5a6b7-8c9d-4e0f-a1b2-c3d4e5f6a703",
+    "agent": "claude-code",
+    "title": "Rename the config loader to LoadConfig and update callers.",
+    "project": "acme-api",
+    "cwd": "/home/dev/acme-api",
+    "git_branch": "main",
+    "model": "claude-opus-4-5-20251101",
+    "cli_version": "2.1.3",
+    "started": "2026-11-20T14:40:00.001Z",
+    "ended": "2026-11-20T14:41:10.22Z",
+    "path": "claude/projects/-home-dev-acme-api/e4f5a6b7-8c9d-4e0f-a1b2-c3d4e5f6a703.jsonl",
+    "messages": [
+      {
+        "id": "7c0e0004-0000-4000-8000-000000000001",
+        "role": "user",
+        "time": "2026-11-20T14:40:00.001Z",
+        "text": "Rename the config loader to LoadConfig and update callers."
+      },
+      {
+        "id": "7c0e0004-0000-4000-8000-000000000002",
+        "role": "assistant",
+        "time": "2026-11-20T14:40:03.5Z",
+        "text": "Renaming loadCfg to LoadConfig in config/config.go and its three callers."
+      },
+      {
+        "id": "7c0e0004-0000-4000-8000-000000000003",
+        "role": "user",
+        "time": "2026-11-20T14:41:10.22Z",
+        "text": "Looks good, now run go vet."
+      }
+    ]
+  },
+  "warnings": [
+    {
+      "path": "claude/projects/-home-dev-acme-api/e4f5a6b7-8c9d-4e0f-a1b2-c3d4e5f6a703.jsonl",
+      "line": 5,
+      "msg": "not valid JSON: invalid character '<' looking for beginning of value"
+    },
+    {
+      "path": "claude/projects/-home-dev-acme-api/e4f5a6b7-8c9d-4e0f-a1b2-c3d4e5f6a703.jsonl",
+      "line": 7,
+      "msg": "not valid JSON: unexpected end of JSON input"
+    }
+  ]
+}
