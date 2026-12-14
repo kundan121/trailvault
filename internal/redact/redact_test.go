@@ -73,7 +73,9 @@ func TestAssignmentValues(t *testing.T) {
 		`api_key=$API_KEY_VALUE`:                          false, // variable reference
 		`export TOKEN_SECRET=$OTHER_SECRET`:               false,
 		`password_reset_url: https://example.com/reset`:   false, // plain URL
-		"AWS_SECRET_ACCESS_KEY=" + rep("A", 40) + "TAIL":  true,
+		// A URL with a query is not skipped: the query may hold the key.
+		`api_key: https://api.example.com/v1?api_key=` + "abcd1234efgh5678": true,
+		"AWS_SECRET_ACCESS_KEY=" + rep("A", 40) + "TAIL":                    true,
 	} {
 		if got := String(in, nil) != in; got != want {
 			t.Errorf("%q: redacted=%v, want %v", in, got, want)
@@ -135,6 +137,7 @@ func TestSessionCopies(t *testing.T) {
 	tok := fakes()["github-token"]
 	s := &model.Session{
 		Title: "push with " + tok,
+		Path:  "/home/u/.claude/projects/-tmp-" + tok + "/s.jsonl",
 		CWD:   "/tmp/" + tok, Project: tok, GitBranch: "fix/" + tok,
 		Files: []string{"/tmp/" + tok + "/a.go"},
 		Messages: []model.Message{{
@@ -144,10 +147,10 @@ func TestSessionCopies(t *testing.T) {
 	}
 	var r Report
 	c := Session(s, &r)
-	if r.Total() != 8 {
-		t.Errorf("redacted %d, want 8", r.Total())
+	if r.Total() != 9 {
+		t.Errorf("redacted %d, want 9", r.Total())
 	}
-	if strings.Contains(c.Title+c.CWD+c.Project+c.GitBranch+c.Files[0]+c.Messages[0].Text+c.Messages[0].ToolCalls[0].Input+c.Messages[0].ToolCalls[0].Output, tok) {
+	if strings.Contains(c.Path+c.Title+c.CWD+c.Project+c.GitBranch+c.Files[0]+c.Messages[0].Text+c.Messages[0].ToolCalls[0].Input+c.Messages[0].ToolCalls[0].Output, tok) {
 		t.Error("token left in copy")
 	}
 	if !strings.Contains(s.Messages[0].ToolCalls[0].Output, tok) || !strings.Contains(s.Files[0], tok) {

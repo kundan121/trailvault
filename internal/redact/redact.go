@@ -4,6 +4,13 @@
 // It is pattern based: known token formats plus "name = value" assignments
 // for secret-sounding names. It will miss secrets with no recognisable
 // shape, so treat it as a safety net, not a guarantee.
+//
+// Known gaps: an unquoted letters-only value is taken to be code (it looks
+// like cfg.Password), so "DB_PASSWORD = correcthorsebattery" with spaces,
+// or "client_secret: correcthorsebattery" in YAML, is left alone. Only a
+// whole "NAME=value" line counts as a literal. A secret in a URL path, such
+// as a webhook URL, is not caught, and neither is a password that looks
+// exactly like a shell variable ($NAME).
 package redact
 
 import (
@@ -138,9 +145,10 @@ func String(s string, rep *Report) string {
 var (
 	// envRef is a shell variable reference such as $API_KEY.
 	envRef = regexp.MustCompile(`^\$[A-Za-z_][A-Za-z0-9_]*$`)
-	// urlValue is a plain URL; URLs with a password in them are caught by
-	// the url-password rule instead.
-	urlValue = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://`)
+	// urlValue is a plain URL with no query or fragment. URLs with a
+	// password in them are caught by the url-password rule instead. A URL
+	// with ?key=value is not skipped, since the query may hold the secret.
+	urlValue = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://[^?#]*$`)
 	// envLine is the start of a .env or shell line, "NAME=" or
 	// "export NAME=", with nothing else before it on the line.
 	envLine = regexp.MustCompile(`^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*=$`)
@@ -194,10 +202,12 @@ func overlaps(spans []span, start, end int) bool {
 }
 
 // Session returns a redacted copy of s, covering the text, tool calls and
-// the metadata (title, project, working directory, branch, file paths).
+// the metadata (title, project, working directory, branch, file paths and
+// the session file's own path, which for Claude Code encodes the cwd).
 // The original is not changed.
 func Session(s *model.Session, rep *Report) *model.Session {
 	c := *s
+	c.Path = String(s.Path, rep)
 	c.Title = String(s.Title, rep)
 	c.Project = String(s.Project, rep)
 	c.CWD = String(s.CWD, rep)
