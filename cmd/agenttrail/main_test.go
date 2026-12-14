@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/kundan121/agenttrail/internal/fixtures"
 	"github.com/kundan121/agenttrail/internal/index"
+	"github.com/kundan121/agenttrail/internal/model"
 )
 
 func runCmd(t *testing.T, args ...string) (int, string, string) {
@@ -172,5 +174,81 @@ func TestParseAgent(t *testing.T) {
 	}
 	if _, err := parseAgent("gemini"); err == nil {
 		t.Error("gemini should be unknown for now")
+	}
+}
+
+func TestShowAndExport(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "index.db")
+	// A copy of the Claude fixtures plus one session holding a fake token,
+	// built at run time so no secret-shaped string is in the repo.
+	claude := filepath.Join(dir, "claude")
+	proj := filepath.Join(claude, "projects", "-home-dev-secret")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	token := "gh" + "p_" + strings.Repeat("Q1w2", 9)
+	line := `{"type":"user","sessionId":"5ec7e700-0000-4000-8000-000000000001","cwd":"/home/dev/secret","uuid":"u1","timestamp":"2026-11-05T10:00:00Z","message":{"role":"user","content":"push with ` + token + `"}}` + "\n"
+	if err := os.WriteFile(filepath.Join(proj, "5ec7e700-0000-4000-8000-000000000001.jsonl"), []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := runCmd(t, "index", "--db", db, "--claude-dir", claude, "--codex-dir", fixtures.CodexHome()); code != 0 {
+		t.Fatalf("index: %s", errs)
+	}
+
+	code, out, errs := runCmd(t, "show", "--db", db, "019a4c2e")
+	if code != 0 || !strings.Contains(out, "The rate limiter lets only one request") || !strings.Contains(out, "▸ shell") {
+		t.Fatalf("show by prefix: %d %s\n%s", code, errs, out)
+	}
+	code, out, _ = runCmd(t, "show", "--db", db, "--json", "019a4c2e")
+	var s model.Session
+	if code != 0 || json.Unmarshal([]byte(out), &s) != nil || s.Model != "gpt-5-codex" {
+		t.Errorf("show --json: %d %q", code, s.Model)
+	}
+	if code, _, errs = runCmd(t, "show", "--db", db, "019a"); code != 1 || !strings.Contains(errs, "matches 2 sessions") {
+		t.Errorf("ambiguous prefix: %d %q", code, errs)
+	}
+	if code, _, errs = runCmd(t, "show", "--db", db, "nope"); code != 1 || !strings.Contains(errs, "no session matches") {
+		t.Errorf("unknown id: %d %q", code, errs)
+	}
+	if code, _, _ = runCmd(t, "show", "--db", db); code != 2 {
+		t.Errorf("show without id: %d", code)
+	}
+
+	// Export redacts by default and says so.
+	code, out, errs = runCmd(t, "export", "--db", db, "5ec7e700")
+	if code != 0 || strings.Contains(out, token) || !strings.Contains(out, "[REDACTED:github-token]") {
+		t.Fatalf("export did not redact: %d\n%s", code, out)
+	}
+	// Twice: in the prompt and in the title made from it.
+	if !strings.Contains(errs, "redacted 2 secrets (github-token 2)") {
+		t.Errorf("no redaction report: %q", errs)
+	}
+	code, out, errs = runCmd(t, "export", "--db", db, "--no-redact", "5ec7e700")
+	if code != 0 || !strings.Contains(out, token) || !strings.Contains(errs, "redaction is off") {
+		t.Errorf("--no-redact: %d %q", code, errs)
+	}
+	code, out, errs = runCmd(t, "show", "--db", db, "--redact", "5ec7e700")
+	if code != 0 || strings.Contains(out, token) || !strings.Contains(errs, "redacted 2 secrets") {
+		t.Errorf("show --redact: %d %q", code, errs)
+	}
+
+	// -o refuses to overwrite without --force.
+	md := filepath.Join(dir, "out.md")
+	if code, _, errs = runCmd(t, "export", "--db", db, "-o", md, "019a4c2e-7b1d"); code != 0 {
+		t.Fatalf("export -o: %s", errs)
+	}
+	data, err := os.ReadFile(md)
+	if err != nil || !strings.HasPrefix(string(data), "# The rate limiter") {
+		t.Fatalf("export file: %v %q", err, data)
+	}
+	if code, _, errs = runCmd(t, "export", "--db", db, "-o", md, "019a4c2e-7b1d"); code != 1 || !strings.Contains(errs, "use --force") {
+		t.Errorf("overwrite without --force: %d %q", code, errs)
+	}
+	if code, _, _ = runCmd(t, "export", "--db", db, "-o", md, "--force", "5ec7e700"); code != 0 {
+		t.Error("--force failed")
+	}
+	if data, _ := os.ReadFile(md); strings.Contains(string(data), token) {
+		t.Error("forced export leaked the token")
 	}
 }

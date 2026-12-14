@@ -18,12 +18,14 @@ Usage:
 Commands:
   index      scan Claude Code and Codex session files and update the search index
   search     full-text search across indexed sessions
+  show       print a session in the terminal
+  export     write a session as Markdown, with secrets redacted
   version    print the version
   help       show this help
 
 Run "agenttrail <command> -h" for a command's flags.
 
-More commands (tui, show, export, sync, doctor) are coming.
+More commands (tui, sync, doctor) are coming.
 `
 
 func main() {
@@ -48,6 +50,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return a.index(args[1:])
 	case "search":
 		return a.search(args[1:])
+	case "show":
+		return a.show(args[1:])
+	case "export":
+		return a.export(args[1:])
 	case "version", "--version", "-v":
 		_, _ = fmt.Fprintf(stdout, "agenttrail %s\n", version)
 		return 0
