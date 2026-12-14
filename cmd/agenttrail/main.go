@@ -16,22 +16,38 @@ Usage:
   agenttrail <command> [flags]
 
 Commands:
+  index      scan Claude Code and Codex session files and update the search index
+  search     full-text search across indexed sessions
   version    print the version
   help       show this help
 
-More commands (index, search, tui, show, export, sync, doctor) are coming.
+Run "agenttrail <command> -h" for a command's flags.
+
+More commands (tui, show, export, sync, doctor) are coming.
 `
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
+// app carries what commands need from the outside world, so tests can
+// swap it.
+type app struct {
+	stdout, stderr io.Writer
+	color          bool
+}
+
 func run(args []string, stdout, stderr io.Writer) int {
+	a := &app{stdout: stdout, stderr: stderr, color: isTerminal(stdout) && os.Getenv("NO_COLOR") == ""}
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
 	}
 	switch args[0] {
+	case "index":
+		return a.index(args[1:])
+	case "search":
+		return a.search(args[1:])
 	case "version", "--version", "-v":
 		_, _ = fmt.Fprintf(stdout, "agenttrail %s\n", version)
 		return 0
@@ -42,4 +58,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "agenttrail: unknown command %q\n\n%s", args[0], usage)
 		return 2
 	}
+}
+
+func (a *app) errorf(format string, args ...any) int {
+	_, _ = fmt.Fprintf(a.stderr, "agenttrail: "+format+"\n", args...)
+	return 1
+}
+
+func (a *app) printf(format string, args ...any) {
+	_, _ = fmt.Fprintf(a.stdout, format, args...)
+}
+
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
