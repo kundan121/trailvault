@@ -50,7 +50,11 @@ func loadSession(dbPath, ref string) (*model.Session, error) {
 		}
 		return nil, errors.New(b.String())
 	}
-	h := hits[0]
+	return parseHit(hits[0])
+}
+
+// parseHit reads the session file behind an index hit.
+func parseHit(h index.Hit) (*model.Session, error) {
 	src, ok := sourceFor[h.Agent]
 	if !ok {
 		return nil, fmt.Errorf("no reader for agent %q", h.Agent)
