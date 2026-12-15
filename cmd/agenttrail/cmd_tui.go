@@ -20,7 +20,10 @@ func (a *app) tui(args []string) int {
 
 Type to search. agent:codex, project:NAME and since:7d in the search box
 filter the list. Enter opens a session, ctrl+e exports it as Markdown
-(secrets redacted) to the current directory. The index is updated first.`, a.stderr)
+(secrets redacted) to the current directory. The index is updated first.
+
+The preview and reader show text as it is, like "show"; only exports are
+redacted. Keep that in mind before sharing your screen.`, a.stderr)
 	db := dbFlag(fs)
 	rf := addRootFlags(fs)
 	noIndex := fs.Bool("no-index", false, "don't update the index before starting")
@@ -76,6 +79,7 @@ func exportToDir(s *model.Session, dir string) (string, error) {
 	}
 	_, werr := f.WriteString(md)
 	if err := errors.Join(werr, f.Close()); err != nil {
+		_ = os.Remove(path) // only the file this call just created
 		return "", fmt.Errorf("write %s: %w", name, err)
 	}
 	msg := "exported " + name

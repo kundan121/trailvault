@@ -94,6 +94,9 @@ type Model struct {
 	previewFor string
 	reader     viewport.Model
 	readerFor  string
+	// open is the session shown in the reader. It's kept apart from the
+	// list so a search finishing after enter can't swap it.
+	open index.Hit
 
 	mode          mode
 	width, height int
@@ -240,7 +243,7 @@ func (m Model) listKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if !ok {
 			return m, nil
 		}
-		m.mode, m.help = readMode, false
+		m.mode, m.help, m.open, m.readerFor = readMode, false, h, ""
 		m.refresh()
 		return m, m.ensureLoaded(h)
 	case "ctrl+e":
@@ -277,10 +280,7 @@ func (m Model) readKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.reader.GotoBottom()
 		return m, nil
 	case "e", "ctrl+e":
-		if h, ok := m.current(); ok {
-			return m, m.exportCmd(h)
-		}
-		return m, nil
+		return m, m.exportCmd(m.open)
 	}
 	var cmd tea.Cmd
 	m.reader, cmd = m.reader.Update(msg)
@@ -370,6 +370,13 @@ func (m Model) helpHeight() int {
 
 // refresh puts the current session's text into the preview and reader.
 func (m *Model) refresh() {
+	if m.mode == readMode && m.reader.Width > 0 && m.readerFor != m.open.ID {
+		m.reader.SetContent(m.sessionText(m.open, m.reader.Width, false))
+		m.reader.GotoTop()
+		if m.sessions[m.open.ID] != nil || m.loadErrs[m.open.ID] != nil {
+			m.readerFor = m.open.ID
+		}
+	}
 	h, ok := m.current()
 	if !ok {
 		m.preview.SetContent("")
@@ -381,13 +388,6 @@ func (m *Model) refresh() {
 		m.preview.GotoTop()
 		if m.sessions[h.ID] != nil || m.loadErrs[h.ID] != nil {
 			m.previewFor = h.ID
-		}
-	}
-	if m.mode == readMode && m.reader.Width > 0 && m.readerFor != h.ID {
-		m.reader.SetContent(m.sessionText(h, m.reader.Width, false))
-		m.reader.GotoTop()
-		if m.sessions[h.ID] != nil || m.loadErrs[h.ID] != nil {
-			m.readerFor = h.ID
 		}
 	}
 }
@@ -512,8 +512,7 @@ func (m Model) row(h index.Hit, selected bool, width int) []string {
 }
 
 func (m Model) readView() string {
-	h, _ := m.current()
-	title := h.Title
+	title := m.open.Title
 	if title == "" {
 		title = "(untitled)"
 	}

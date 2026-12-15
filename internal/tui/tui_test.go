@@ -52,31 +52,79 @@ func fixtureBackend(t *testing.T) (Backend, *[]string) {
 	}, &exported
 }
 
-func waitFor(t *testing.T, tm *teatest.TestModel, want string) {
-	t.Helper()
-	teatest.WaitFor(t, tm.Output(), func(b []byte) bool {
-		return bytes.Contains(b, []byte(want))
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(20*time.Millisecond))
+// screen collects everything the program writes. teatest.WaitFor consumes
+// the output it reads, so two strings drawn in the same frame would make
+// the second wait miss; screen keeps it all and searches forward from the
+// previous match instead.
+type screen struct {
+	mu   sync.Mutex
+	buf  []byte
+	mark int
 }
 
+func watch(t *testing.T, tm *teatest.TestModel) *screen {
+	s := &screen{}
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	go func() {
+		r, b := tm.Output(), make([]byte, 4096)
+		for {
+			n, err := r.Read(b)
+			s.mu.Lock()
+			s.buf = append(s.buf, b[:n]...)
+			s.mu.Unlock()
+			if err != nil || n == 0 {
+				select {
+				case <-done:
+					return
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+		}
+	}()
+	return s
+}
+
+func (s *screen) waitFor(t *testing.T, want string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		s.mu.Lock()
+		if i := bytes.Index(s.buf[s.mark:], []byte(want)); i >= 0 {
+			s.mark += i
+			s.mu.Unlock()
+			return
+		}
+		s.mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+	}
+	s.mu.Lock()
+	tail := s.buf[s.mark:]
+	if len(tail) > 2000 {
+		tail = tail[len(tail)-2000:]
+	}
+	s.mu.Unlock()
+	t.Fatalf("%q not drawn within 10s; output since last match ends with:\n%q", want, tail)
+}
 func TestBrowseSearchReadExport(t *testing.T) {
 	be, exported := fixtureBackend(t)
 	tm := teatest.NewTestModel(t, New(be, ""), teatest.WithInitialTermSize(120, 40))
+	scr := watch(t, tm)
 
 	// Empty query lists everything, newest first, with a preview.
-	waitFor(t, tm, "7 sessions")
+	scr.waitFor(t, "7 sessions")
 
 	tm.Type("rate limiter")
-	waitFor(t, tm, "1 session")
+	scr.waitFor(t, "1 session")
 	// The preview pane shows the selected session once it's loaded.
-	waitFor(t, tm, "session: 019a4c2e-7b1d-7f30-9a52-3c8e1d0f2a11")
+	scr.waitFor(t, "session: 019a4c2e-7b1d-7f30-9a52-3c8e1d0f2a11")
 
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	waitFor(t, tm, "q back")
+	scr.waitFor(t, "q back")
 	tm.Type("e")
-	waitFor(t, tm, "exported 019a4c2e")
+	scr.waitFor(t, "exported 019a4c2e")
 	tm.Type("q")
-	waitFor(t, tm, "enter read")
+	scr.waitFor(t, "enter read")
 
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlC})
 	tm.WaitFinished(t, teatest.WithFinalTimeout(5*time.Second))
@@ -92,9 +140,10 @@ func TestBrowseSearchReadExport(t *testing.T) {
 func TestFilterTokens(t *testing.T) {
 	be, _ := fixtureBackend(t)
 	tm := teatest.NewTestModel(t, New(be, "agent:codex"), teatest.WithInitialTermSize(120, 40))
-	waitFor(t, tm, "3 sessions")
+	scr := watch(t, tm)
+	scr.waitFor(t, "3 sessions")
 	tm.Type(" since:soon")
-	waitFor(t, tm, "bad since")
+	scr.waitFor(t, "bad since")
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlC})
 	tm.WaitFinished(t, teatest.WithFinalTimeout(5*time.Second))
 	m := tm.FinalModel(t).(Model)
@@ -151,6 +200,35 @@ func TestStaleResultsIgnored(t *testing.T) {
 	m = send(m, resultsMsg{seq: 1, hits: nil}) // older search finishing late
 	if len(m.hits) != 3 {
 		t.Errorf("late results replaced newer ones: %d hits", len(m.hits))
+	}
+}
+
+// A search that finishes after enter must not change the open session.
+func TestLateResultsKeepReaderSession(t *testing.T) {
+	be := fake(2) // a-id, b-id
+	m := send(New(be, ""), tea.WindowSizeMsg{Width: 120, Height: 30}, results(0, be))
+	m = send(m, tea.KeyMsg{Type: tea.KeyDown})
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")}) // starts search seq 1
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = send(m, loadedMsg{id: "b-id", s: &model.Session{ID: "b-id", Title: "session b"}})
+	m = send(m, resultsMsg{seq: 1, hits: []index.Hit{{ID: "c-id", Title: "session c"}}})
+	if m.mode != readMode || m.open.ID != "b-id" {
+		t.Fatalf("mode %v, open %q", m.mode, m.open.ID)
+	}
+	if v := m.View(); !strings.Contains(v, "session b") || strings.Contains(v, "session c") {
+		t.Errorf("reader shows the wrong session:\n%s", v)
+	}
+	var got string
+	m.be.Export = func(s *model.Session) (string, error) { got = s.ID; return "ok", nil }
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("e")})
+	cmd()
+	if got != "b-id" {
+		t.Errorf("exported %q, want b-id", got)
+	}
+	// Back in the list, the newer results are there.
+	m = send(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if len(m.hits) != 1 || m.hits[0].ID != "c-id" {
+		t.Errorf("list hits %v", m.hits)
 	}
 }
 
@@ -232,8 +310,11 @@ func TestHighlight(t *testing.T) {
 	if strings.ContainsAny(got, index.SnippetStart+index.SnippetEnd) || !strings.Contains(got, "match") {
 		t.Errorf("got %q", got)
 	}
-	if w := len([]rune(stripANSI(highlight(strings.Repeat("x", 100), 10)))); w != 10 {
-		t.Errorf("width %d, want 10", w)
+	if got := stripANSI(highlight(strings.Repeat("x", 100), 10)); got != strings.Repeat("x", 9)+"…" {
+		t.Errorf("cut: %q", got)
+	}
+	if got := stripANSI(highlight(strings.Repeat("x", 10), 10)); got != strings.Repeat("x", 10) {
+		t.Errorf("exact width shouldn't be cut: %q", got)
 	}
 }
 

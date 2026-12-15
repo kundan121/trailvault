@@ -50,6 +50,11 @@ func padRight(s string, w int) string {
 func highlight(snippet string, w int) string {
 	var b, run strings.Builder
 	used, on := 0, false
+	plain := strings.NewReplacer(index.SnippetStart, "", index.SnippetEnd, "").Replace(snippet)
+	limit := w
+	if runewidth.StringWidth(plain) > w {
+		limit = w - 1 // room for "…"
+	}
 	flush := func() {
 		if run.Len() == 0 {
 			return
@@ -73,7 +78,7 @@ func highlight(snippet string, w int) string {
 			continue
 		}
 		rw := runewidth.RuneWidth(r)
-		if used+rw > w-1 && w > 0 {
+		if used+rw > limit {
 			run.WriteString("…")
 			break
 		}
