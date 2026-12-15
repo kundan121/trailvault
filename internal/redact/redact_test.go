@@ -76,6 +76,14 @@ func TestAssignmentValues(t *testing.T) {
 		// A URL with a query is not skipped: the query may hold the key.
 		`api_key: https://api.example.com/v1?api_key=` + "abcd1234efgh5678": true,
 		"AWS_SECRET_ACCESS_KEY=" + rep("A", 40) + "TAIL":                    true,
+		// False positives found on the Go standard library (corpus_test.go).
+		`SECRETMEM_MAGIC = 0x5345434d`:                               false,
+		`"secret": "㊙️",`:                                            false,
+		`const extendedMasterSecretLabel = "extended master secret"`: false,
+		`// groupname:password:GID:user_list`:                        false,
+		`password = 12345678`:                                        false,
+		`PIN_PASSWORD=` + "12345678":                                 true, // .env line
+		`password: "` + "12345678" + `"`:                             true, // quoted
 	} {
 		if got := String(in, nil) != in; got != want {
 			t.Errorf("%q: redacted=%v, want %v", in, got, want)

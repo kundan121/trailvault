@@ -1,0 +1,91 @@
+The password field must be at least 8 characters.
+Set the token TTL to 24 hours in middleware/auth.go.
+const tokenTTL = 24 * time.Hour
+func (s *Session) Secret() string { return s.secret }
+password = os.Getenv("DB_PASSWORD")
+secret: cfg.ClientSecret
+api_key=$API_KEY_VALUE
+password_reset_url: https://example.com/reset
+apiKey := config.APIKey
+self.access_token = access_token
+if err := validateClientSecret(req.ClientSecret); err != nil {
+git commit -m "fix: rotate api key handling"
+commit 3b1f0c9e2d4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c
+Author: Dev User <dev@example.com>
+Merge: 9fceb02 4c1e7a8
+ src/auth/middleware.ts | 12 ++++++------
+ 2 files changed, 18 insertions(+), 7 deletions(-)
+diff --git a/internal/index/search.go b/internal/index/search.go
+index 4e2a9c1..b71d0f3 100644
+@@ -41,7 +41,9 @@ func (ix *Index) Search(q Query) ([]Hit, error) {
+sha256:3b1f0c9e2d4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c
+docker.io/library/golang@sha256:9a5f1c2e3b4d5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b
+Digest: sha256:0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e
+uuid 019a4c2e-7b1d-7f30-9a52-3c8e1d0f2a11
+"sessionId": "7c1e4b2a-3d5f-4e6a-9b8c-0d1e2f3a4b01",
+request_id=4f9c2d1e-8b7a-4c3d-9e2f-1a0b9c8d7e6f status=200 latency=12ms
+"integrity": "sha512-Q3qJvP8k2Lm9Xw4Tz7Rb1Nc5Hd6Fg0Js2Ka8Mb4Vc9Xn3Zp7Qr1St5Uv0Wx6Yz2Ab4Cd8Ef1Gh5Ij9Kl3Mn7Op2Qr6St0Uv4Wx8Yz1Ab5Cd==",
+"resolved": "https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz",
+golang.org/x/sys v0.35.0 h1:Vk3Pq9Lm2Xw7Tz4Rb8Nc1Hd5Fg6Js0Ka3Mb9Vc2Xn7Zp4Qr8=
+golang.org/x/sys v0.35.0/go.mod h1:Bz5Hy2Kd8Lm1Qw6Tr3Xn9Vc4Fp7Js0Ga2Mb5Nc8Rd1Ue=
+github.com/charmbracelet/x/exp/teatest v0.0.0-20250903173649-ee062c847ed7
+<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==">
+--- FAIL: TestBrowseSearchReadExport (10.50s)
+    tui_test.go:72: WaitFor: condition not met after 10s. Last output:
+ok  	github.com/kundan121/agenttrail/internal/index	1.901s
+PASS
+coverage: 84.2% of statements
+Traceback (most recent call last):
+  File "/home/dev/acme-api/app/services/payment_processor.py", line 118, in charge
+    raise PaymentDeclinedError(response.decline_code)
+app.services.errors.PaymentDeclinedError: insufficient_funds
+    at Object.<anonymous> (/home/dev/acme-web/src/__tests__/paths.test.ts:14:23)
+    at processTicksAndRejections (node:internal/process/task_queues:95:5)
+panic: runtime error: index out of range [5] with length 5
+goroutine 1 [running]:
+main.main()
+	/src/cmd/agenttrail/main.go:42 +0x1d
+/usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0.2800.4
+C:\Users\dev\AppData\Local\agenttrail\index.db
+/home/dev/acme-api/node_modules/.pnpm/@typescript-eslint+parser@6.21.0_eslint@8.57.0_typescript@5.4.5/node_modules
+src/components/DataTableV2/hooks/useColumnResizeObserver2.ts
+TestFakeSecretCorpusGeneratesEveryRule2AndContext10
+export PATH=/usr/local/go/bin:$HOME/go/bin:$PATH
+export NODE_ENV=production
+DATABASE_URL=postgres://localhost:5432/app_dev
+REDIS_URL=redis://cache.internal:6379/0
+apiVersion: apps/v1
+kind: Deployment
+  name: acme-api-7d9f8c6b5d-x2k4p
+        image: ghcr.io/acme/api:v1.42.0
+          secretKeyRef:
+            name: acme-api-secrets
+            key: database-password
+Run npm audit for details. found 0 vulnerabilities
+added 1342 packages, and audited 1343 packages in 41s
+Successfully built 4e2a9c1b71d0
+Step 7/12 : RUN go build -trimpath -ldflags "-s -w -X main.version=v0.1.0" -o /out/agenttrail ./cmd/agenttrail
+ => [build 4/6] RUN --mount=type=cache,target=/root/.cache/go-build go mod download   12.3s
+FROM golang:1.25-bookworm@sha256:7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b AS build
+Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-r4nd0m'
+ETag: "33a64df551425fcc55e4d42a148795d9f25f89d4"
+X-Request-Id: 01JDQ8Z3V7K2M4N6P8R0T2W4Y6
+Set-Cookie: theme=dark; Path=/; SameSite=Lax
+The skeleton key-value store keeps keys in a B-tree.
+see https://example.com/docs/auth#tokens for details
+https://github.com/kundan121/agenttrail/actions/runs/49419575516/job/152116128321
+https://pkg.go.dev/github.com/charmbracelet/bubbletea@v1.3.6#Program.Run
+GITHUB_SHA=3b1f0c9e2d4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c
+python -m pytest tests/test_auth.py::TestTokenRefresh::test_refresh_expired -x -q
+SELECT id, title FROM sessions WHERE id LIKE '019a%' ORDER BY started DESC LIMIT 20;
+const SNIPPET_START = "\x02", SNIPPET_END = "\x03";
+CREATE VIRTUAL TABLE sessions_fts USING fts5(title, prompts, replies, tools, files);
+func BenchmarkSearch10kTwoCommonWords(b *testing.B) {
+mockServer.SetHandlerFunc("/v2/accounts/{accountID}/billing", handleBilling)
+assert.Equal(t, "Bearer", parts[0])
+headers["Authorization"] = "Bearer " + token
+  "lockfileVersion": 3,
+  "node_modules/@babel/code-frame": {
+    "version": "7.24.2",
+-rw-r--r--  1 dev dev   4096 Nov 20 14:40 internal/redact/redact.go
+drwxr-xr-x  5 dev dev   4096 Nov 20 14:40 testdata

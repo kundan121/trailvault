@@ -8,12 +8,20 @@
 // Known gaps: an unquoted letters-only value is taken to be code (it looks
 // like cfg.Password), so "DB_PASSWORD = correcthorsebattery" with spaces,
 // or "client_secret: correcthorsebattery" in YAML, is left alone. Only a
-// whole "NAME=value" line counts as a literal. A secret in a URL path, such
-// as a webhook URL, is not caught, and neither is a password that looks
-// exactly like a shell variable ($NAME).
+// whole "NAME=value" line counts as a literal. A secret in a URL path is
+// only caught for Slack and Discord webhooks, and a password that looks
+// exactly like a shell variable ($NAME) is not caught.
+//
+// A last-resort high-entropy rule catches long random-looking tokens with
+// no known prefix (32+ characters mixing upper case, lower case and
+// digits). Hex strings, paths, hash-prefixed values and word-like
+// identifiers are skipped, so it misses some real tokens.
+// internal/redact/corpus_test.go measures what all this catches and how
+// often it fires on ordinary text.
 package redact
 
 import (
+	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -45,6 +53,14 @@ var Rules = []Rule{
 	{Name: "slack-token", re: regexp.MustCompile(`\bxox[abposr]-[A-Za-z0-9-]{10,}`)},
 	{Name: "stripe-key", re: regexp.MustCompile(`\b(?:sk|rk)_live_[A-Za-z0-9]{20,}`)},
 	{Name: "google-api-key", re: regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}`)},
+	{Name: "npm-token", re: regexp.MustCompile(`\bnpm_[A-Za-z0-9]{36}\b`)},
+	{Name: "huggingface-token", re: regexp.MustCompile(`\bhf_[A-Za-z0-9]{30,}\b`)},
+	{Name: "pypi-token", re: regexp.MustCompile(`\bpypi-AgE[A-Za-z0-9_-]{50,}`)},
+	{Name: "sendgrid-key", re: regexp.MustCompile(`\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}`)},
+	{Name: "digitalocean-token", re: regexp.MustCompile(`\bdo[por]_v1_[a-f0-9]{64}\b`)},
+	// Webhook URLs carry their secret in the path; the host stays readable.
+	{Name: "slack-webhook", re: regexp.MustCompile(`https://hooks\.slack\.com/(?:services|workflows|triggers)/([A-Za-z0-9/_-]{20,})`), group: 1},
+	{Name: "discord-webhook", re: regexp.MustCompile(`https://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/([0-9]+/[A-Za-z0-9_-]{30,})`), group: 1},
 	{Name: "jwt", re: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`)},
 	{Name: "url-password", re: regexp.MustCompile(`\b[a-z][a-z0-9+.-]*://[^\s:/@]+:([^\s@/]{3,})@`), group: 1},
 	{Name: "bearer-token", re: regexp.MustCompile(`(?i)\bauthorization:\s*bearer\s+([A-Za-z0-9._~+/=-]{16,})`), group: 1},
@@ -52,6 +68,123 @@ var Rules = []Rule{
 	// look like a credential (no spaces, 8+ chars) to keep false positives
 	// on prose and code down.
 	{Name: "secret-assignment", re: regexp.MustCompile(`(?i)\b[A-Z0-9_.-]*(?:password|passwd|secret|api_?key|access_?token|auth_?token|private_?key|client_?secret)[A-Z0-9_]*["']?\s*[:=]\s*["']?([^\s"'` + "`" + `,;(){}\[\]]{8,})`), group: 1, keep: looksLikeValue},
+	// Last resort for tokens with no known prefix: a long run of letters
+	// and digits that mixes cases and digits and looks random. Hex (hashes,
+	// UUIDs, digests) and known hash prefixes (sha512-, h1:) are skipped.
+	{Name: "high-entropy", re: regexp.MustCompile(`[A-Za-z0-9+/_-]{32,}={0,2}`), keep: looksRandom},
+}
+
+// hashPrefix ends text that is followed by a hash or checksum rather than a
+// secret: npm integrity (sha512-), go.sum (h1:), data URIs (base64,).
+var hashPrefix = regexp.MustCompile(`(?i)(?:sha(?:1|256|384|512)[-:]|h1:|base64,|integrity[":= ]+)$`)
+
+// looksRandom decides whether a long token from the high-entropy rule is
+// likely a credential.
+func looksRandom(prev, val, next string) bool {
+	// Whole tokens only: not part of a longer word or path segment.
+	if prev != "" {
+		if c := prev[len(prev)-1]; isTokenByte(c) || c == '.' {
+			return false
+		}
+	}
+	if next != "" {
+		if c := next[0]; isTokenByte(c) || c == '.' {
+			return false
+		}
+	}
+	if hashPrefix.MatchString(prev) {
+		return false
+	}
+	// Paths (src/a/b, /usr/lib) and identifiers like FOO__BAR. Base64 has a
+	// '/' about once in 64 characters, so one or two are allowed.
+	if strings.HasPrefix(val, "/") || strings.Count(val, "/") > 2 || strings.Contains(val, "__") {
+		return false
+	}
+	var upper, lower, digit, hex, vowels, changes int
+	prevClass := byte(0)
+	for i := 0; i < len(val); i++ {
+		c := val[i]
+		class := byte('o')
+		switch {
+		case c >= 'A' && c <= 'Z':
+			upper++
+			class = 'u'
+		case c >= 'a' && c <= 'z':
+			lower++
+			class = 'l'
+		case c >= '0' && c <= '9':
+			digit++
+			class = 'd'
+		}
+		if i > 0 && class != prevClass {
+			changes++
+		}
+		prevClass = class
+		if strings.IndexByte("aeiouAEIOU", c) >= 0 {
+			vowels++
+		}
+		if c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' || c == '-' {
+			hex++
+		}
+	}
+	if hex == len(val) {
+		return false // hashes, UUIDs, digests
+	}
+	if upper == 0 || lower == 0 || digit == 0 {
+		return false // words, CONSTANT_NAMES, lowercase-slugs
+	}
+	// Identifiers such as OpARM64LoweredAtomicExchange64Variant are made of
+	// words: lots of vowels (about 40% of letters, against about 19% in
+	// random base62) and long runs of one character class (random text
+	// changes class about 62% of the time). Reject when both say "words".
+	vowelShare := float64(vowels) / float64(upper+lower)
+	changeShare := float64(changes) / float64(len(val)-1)
+	if changeShare < 0.4 || vowelShare >= 0.3 && changeShare < 0.5 {
+		return false
+	}
+	// Generated names join words with _ or - (rewriteValuePPC64_OpPPC64SLDconst).
+	// Keep a token with separators only if one piece is long on its own.
+	if strings.ContainsAny(val, "_-") {
+		longest := 0
+		for _, part := range strings.FieldsFunc(val, func(r rune) bool { return r == '_' || r == '-' }) {
+			longest = max(longest, len(part))
+		}
+		if longest < 24 {
+			return false
+		}
+	}
+	// Alphabets and counters (abcdefgh..., 0123456789) aren't random.
+	ascending := 0
+	for i := 1; i < len(val); i++ {
+		if val[i] == val[i-1]+1 {
+			ascending++
+		}
+	}
+	if float64(ascending)/float64(len(val)-1) > 0.3 {
+		return false
+	}
+	return entropy(val) >= 3.5
+}
+
+func isTokenByte(c byte) bool {
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.IndexByte("+/_-", c) >= 0
+}
+
+// entropy is the Shannon entropy of s in bits per byte.
+func entropy(s string) float64 {
+	var counts [256]int
+	for i := 0; i < len(s); i++ {
+		counts[s[i]]++
+	}
+	n := float64(len(s))
+	h := 0.0
+	for _, c := range counts {
+		if c > 0 {
+			p := float64(c) / n
+			h -= p * math.Log2(p)
+		}
+	}
+	return h
 }
 
 // Finding counts redactions for one rule.
@@ -151,6 +284,11 @@ var (
 	urlValue = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://[^?#]*$`)
 	// envLine is the start of a .env or shell line, "NAME=" or
 	// "export NAME=", with nothing else before it on the line.
+	// hexConst is a hex constant (SECRETMEM_MAGIC = 0x5345434d).
+	hexConst = regexp.MustCompile(`^0[xX][0-9a-fA-F_]+$`)
+	// decimal is a plain number; only taken as a secret in quotes or on a
+	// .env line.
+	decimal = regexp.MustCompile(`^[0-9][0-9_.]*$`)
 	envLine = regexp.MustCompile(`^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*=$`)
 )
 
@@ -162,11 +300,15 @@ var (
 // Quoted values and whole .env-style lines (DB_PASSWORD=value) are always
 // treated as literals, since that is what `cat .env` prints.
 func looksLikeValue(prev, val, next string) bool {
-	if envRef.MatchString(val) || urlValue.MatchString(val) {
+	if envRef.MatchString(val) || urlValue.MatchString(val) || hexConst.MatchString(val) || strings.HasPrefix(val, `\`) {
 		return false
 	}
-	if strings.HasSuffix(prev, `"`) || strings.HasSuffix(prev, "'") {
-		return true
+	for _, q := range []string{`"`, "'"} {
+		if strings.HasSuffix(prev, q) {
+			// A quoted literal only if the quote closes right after it;
+			// "extended master secret" is a phrase, not a password.
+			return strings.HasPrefix(next, q)
+		}
 	}
 	if strings.HasPrefix(next, "(") {
 		return false
@@ -179,12 +321,15 @@ func looksLikeValue(prev, val, next string) bool {
 	if envLine.MatchString(line) && strings.TrimSpace(rest) == "" {
 		return true
 	}
+	if decimal.MatchString(val) {
+		return false
+	}
 	ident, digit := true, false
 	for _, r := range val {
 		switch {
 		case r >= '0' && r <= '9':
 			digit = true
-		case r == '_' || r == '.' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z':
+		case r == '_' || r == '.' || r == ':' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z':
 		default:
 			ident = false
 		}
