@@ -1,0 +1,392 @@
+package sync
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"time"
+
+	"github.com/kundan121/agenttrail/internal/index"
+	"github.com/kundan121/agenttrail/internal/model"
+	"github.com/kundan121/agenttrail/internal/redact"
+	"github.com/kundan121/agenttrail/internal/sources"
+	"github.com/kundan121/agenttrail/internal/sources/synced"
+)
+
+// Key types.
+const (
+	KeyIdentity   = "identity"
+	KeyPassphrase = "passphrase"
+)
+
+// Config is what "sync init" sets up. It lives in <home>/sync.json.
+type Config struct {
+	Backend     string  `json:"backend"`
+	Folder      string  `json:"folder"`
+	MachineID   string  `json:"machine_id"`
+	MachineName string  `json:"machine_name"`
+	Key         string  `json:"key"`
+	Remap       []Remap `json:"remap,omitempty"`
+}
+
+// Home is agenttrail's own directory: $AGENTTRAIL_HOME, or "agenttrail" in
+// the OS config dir. It holds the sync config, the key and synced sessions.
+func Home() (string, error) {
+	if h := os.Getenv("AGENTTRAIL_HOME"); h != "" {
+		return filepath.Abs(h)
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "agenttrail"), nil
+}
+
+// Paths inside home.
+func ConfigPath(home string) string   { return filepath.Join(home, "sync.json") }
+func IdentityPath(home string) string { return filepath.Join(home, "identity.txt") }
+func SyncedDir(home string) string    { return filepath.Join(home, "synced") }
+func pushStatePath(home string) string {
+	return filepath.Join(home, "push-state.json")
+}
+func pullStatePath(home string) string {
+	// Kept inside synced/ so that removing that directory by hand also
+	// resets what has been pulled.
+	return filepath.Join(SyncedDir(home), "pulled.json")
+}
+
+// ErrNotConfigured means "sync init" hasn't been run.
+var ErrNotConfigured = errors.New(`sync is not set up, run "agenttrail sync init" first`)
+
+// LoadConfig reads <home>/sync.json.
+func LoadConfig(home string) (*Config, error) {
+	data, err := os.ReadFile(ConfigPath(home))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNotConfigured
+	}
+	if err != nil {
+		return nil, err
+	}
+	var c Config
+	if err := json.Unmarshal(data, &c); err != nil {
+		return nil, fmt.Errorf("%s: %w", ConfigPath(home), err)
+	}
+	if err := c.validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", ConfigPath(home), err)
+	}
+	return &c, nil
+}
+
+func (c *Config) validate() error {
+	if c.Backend != "folder" {
+		return fmt.Errorf("unknown backend %q (only \"folder\" for now)", c.Backend)
+	}
+	if c.Folder == "" {
+		return errors.New("folder is empty")
+	}
+	if !machineIDRe.MatchString(c.MachineID) {
+		return fmt.Errorf("bad machine_id %q", c.MachineID)
+	}
+	if c.Key != KeyIdentity && c.Key != KeyPassphrase {
+		return fmt.Errorf("key must be %q or %q", KeyIdentity, KeyPassphrase)
+	}
+	for _, r := range c.Remap {
+		if r.From == "" || r.To == "" {
+			return errors.New("remap entries need both from and to")
+		}
+	}
+	return nil
+}
+
+// SaveConfig writes <home>/sync.json, creating home if needed.
+func SaveConfig(home string, c *Config) error {
+	if err := c.validate(); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(ConfigPath(home), append(data, '\n'))
+}
+
+// Store returns the backend the config points at.
+func (c *Config) Store() Backend { return NewFolder(c.Folder) }
+
+// pushState remembers what has been pushed, per local session file, so an
+// unchanged file isn't parsed or sent again.
+type pushState struct {
+	Files map[string]pushedFile `json:"files"`
+}
+
+type pushedFile struct {
+	Size  int64  `json:"size"`
+	MTime int64  `json:"mtime"`
+	Hash  string `json:"hash"`
+}
+
+// pullState lists the bundles already imported.
+type pullState struct {
+	Bundles map[string]bool `json:"bundles"`
+}
+
+func loadJSON(path string, v any) error {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, v); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+func saveJSON(path string, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, data)
+}
+
+// writeFileAtomic replaces path with data via a temp file and rename. It is
+// only used for agenttrail's own files in its home directory.
+func writeFileAtomic(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	_, werr := tmp.Write(data)
+	cerr := tmp.Close()
+	if err := errors.Join(werr, cerr); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	return nil
+}
+
+// PushResult says what a push did.
+type PushResult struct {
+	Scanned   int               `json:"scanned"`
+	Sent      int               `json:"sent"`
+	Unchanged int               `json:"unchanged"`
+	Failed    int               `json:"failed"`
+	Bundles   []string          `json:"bundles"`
+	Redacted  []redact.Finding  `json:"redacted"`
+	Warnings  []sources.Warning `json:"warnings"`
+}
+
+// Push sends every local session that is new or changed since the last push.
+// Each session is redacted, then the batch is compressed, encrypted and
+// written as new bundles under this machine's directory in the store.
+func Push(home string, cfg *Config, key *Key, store Backend, roots []index.Root, now time.Time) (PushResult, error) {
+	res := PushResult{Bundles: []string{}, Redacted: []redact.Finding{}, Warnings: []sources.Warning{}}
+	st := pushState{Files: map[string]pushedFile{}}
+	if err := loadJSON(pushStatePath(home), &st); err != nil {
+		return res, err
+	}
+	if st.Files == nil {
+		st.Files = map[string]pushedFile{}
+	}
+
+	type pending struct {
+		path string
+		file pushedFile
+		data json.RawMessage
+	}
+	var todo []pending
+	var rep redact.Report
+	for _, r := range roots {
+		files, err := r.Source.Discover(r.Dir)
+		if err != nil {
+			res.Failed++
+			res.Warnings = append(res.Warnings, sources.Warning{Path: r.Dir, Msg: "cannot scan: " + err.Error()})
+			continue
+		}
+		for _, f := range files {
+			fi, err := os.Stat(f)
+			if err != nil {
+				res.Failed++
+				continue
+			}
+			res.Scanned++
+			old, seen := st.Files[f]
+			if seen && old.Size == fi.Size() && old.MTime == fi.ModTime().UnixNano() {
+				res.Unchanged++
+				continue
+			}
+			s, _, err := r.Source.Parse(f)
+			if err != nil {
+				res.Failed++
+				res.Warnings = append(res.Warnings, sources.Warning{Path: f, Msg: err.Error()})
+				continue
+			}
+			data, err := sessionJSON(s, &rep)
+			if err != nil {
+				return res, err
+			}
+			sum := sha256.Sum256(data)
+			pf := pushedFile{Size: fi.Size(), MTime: fi.ModTime().UnixNano(), Hash: hex.EncodeToString(sum[:])}
+			if seen && old.Hash == pf.Hash {
+				// Touched but the same after parsing: nothing to send.
+				st.Files[f] = pf
+				res.Unchanged++
+				continue
+			}
+			todo = append(todo, pending{f, pf, data})
+		}
+	}
+	res.Redacted = append(res.Redacted, rep.Findings()...)
+
+	// Split into bundles of about maxBundleJSON each.
+	for start := 0; start < len(todo); {
+		end, size := start, 0
+		for end < len(todo) && (end == start || size+len(todo[end].data) <= maxBundleJSON) {
+			size += len(todo[end].data)
+			end++
+		}
+		b := &bundle{Format: bundleFormat, MachineID: cfg.MachineID, MachineName: cfg.MachineName, Created: now.UTC()}
+		for _, p := range todo[start:end] {
+			b.Sessions = append(b.Sessions, p.data)
+		}
+		data, err := encodeBundle(b, key)
+		if err != nil {
+			return res, err
+		}
+		name, err := bundleName(cfg.MachineID, now.Add(time.Duration(len(res.Bundles))))
+		if err != nil {
+			return res, err
+		}
+		if err := store.Write(name, data); err != nil {
+			// Remember what did get written, so it isn't sent twice.
+			return res, errors.Join(fmt.Errorf("write bundle: %w", err), saveJSON(pushStatePath(home), st))
+		}
+		res.Bundles = append(res.Bundles, name)
+		for _, p := range todo[start:end] {
+			st.Files[p.path] = p.file
+			res.Sent++
+		}
+		start = end
+	}
+	return res, saveJSON(pushStatePath(home), st)
+}
+
+// sessionJSON is the redacted session as it goes into a bundle. The local
+// file path is dropped: the other machine has its own.
+func sessionJSON(s *model.Session, rep *redact.Report) ([]byte, error) {
+	r := redact.Session(s, rep)
+	cp := *r
+	cp.Path = ""
+	return json.Marshal(&cp)
+}
+
+// PullResult says what a pull did.
+type PullResult struct {
+	Bundles  int      `json:"bundles"`
+	Sessions int      `json:"sessions"`
+	Machines []string `json:"machines"`
+	Skipped  int      `json:"skipped"`
+}
+
+// Pull imports bundles from other machines that haven't been imported yet.
+// Each session is written to <home>/synced/<machine-id>/, with paths
+// remapped, where the index picks it up. Later bundles replace earlier
+// copies of the same session from the same machine.
+func Pull(home string, cfg *Config, key *Key, store Backend) (PullResult, error) {
+	res := PullResult{Machines: []string{}}
+	st := pullState{Bundles: map[string]bool{}}
+	if err := loadJSON(pullStatePath(home), &st); err != nil {
+		return res, err
+	}
+	if st.Bundles == nil {
+		st.Bundles = map[string]bool{}
+	}
+	names, err := store.List()
+	if err != nil {
+		return res, err
+	}
+	remap := newRemapper(cfg.Remap)
+	machines := map[string]bool{}
+	for _, name := range names {
+		m := bundleMachine(name)
+		if m == "" || m == cfg.MachineID {
+			continue
+		}
+		if st.Bundles[name] {
+			res.Skipped++
+			continue
+		}
+		data, err := store.Read(name)
+		if err != nil {
+			return res, errors.Join(err, saveJSON(pullStatePath(home), st))
+		}
+		b, err := decodeBundle(data, key)
+		if err != nil {
+			return res, errors.Join(fmt.Errorf("bundle %s: %w", name, err), saveJSON(pullStatePath(home), st))
+		}
+		if b.MachineID != m {
+			return res, errors.Join(fmt.Errorf("bundle %s claims to be from machine %s", name, b.MachineID), saveJSON(pullStatePath(home), st))
+		}
+		dir := filepath.Join(SyncedDir(home), m)
+		for _, raw := range b.Sessions {
+			var s model.Session
+			if err := json.Unmarshal(raw, &s); err != nil {
+				return res, errors.Join(fmt.Errorf("bundle %s: %w", name, err), saveJSON(pullStatePath(home), st))
+			}
+			s.CWD = remap.Path(s.CWD)
+			for i, f := range s.Files {
+				s.Files[i] = remap.Path(f)
+			}
+			s.Path = ""
+			out, err := json.Marshal(&s)
+			if err != nil {
+				return res, err
+			}
+			if err := writeFileAtomic(filepath.Join(dir, synced.FileName(s.Agent, s.ID)), out); err != nil {
+				return res, errors.Join(err, saveJSON(pullStatePath(home), st))
+			}
+			res.Sessions++
+		}
+		st.Bundles[name] = true
+		res.Bundles++
+		label := b.MachineName
+		if label == "" {
+			label = m
+		}
+		machines[label] = true
+	}
+	for m := range machines {
+		res.Machines = append(res.Machines, m)
+	}
+	sort.Strings(res.Machines)
+	return res, saveJSON(pullStatePath(home), st)
+}
+
+// MachineCount counts bundles per machine id in the store.
+func MachineCount(store Backend) (map[string]int, error) {
+	names, err := store.List()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int{}
+	for _, n := range names {
+		out[bundleMachine(n)]++
+	}
+	return out, nil
+}

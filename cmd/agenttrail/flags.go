@@ -14,6 +14,8 @@ import (
 	"github.com/kundan121/agenttrail/internal/model"
 	"github.com/kundan121/agenttrail/internal/sources/claudecode"
 	"github.com/kundan121/agenttrail/internal/sources/codex"
+	"github.com/kundan121/agenttrail/internal/sources/synced"
+	tsync "github.com/kundan121/agenttrail/internal/sync"
 )
 
 // newFlags makes a flag set that reports errors to stderr instead of
@@ -76,7 +78,24 @@ func addRootFlags(fs *flag.FlagSet) rootFlags {
 	}
 }
 
+// roots is what gets indexed: this machine's agent dirs plus sessions
+// pulled from other machines.
 func (r rootFlags) roots() ([]index.Root, error) {
+	roots, err := r.agentRoots()
+	if err != nil {
+		return nil, err
+	}
+	home, err := tsync.Home()
+	if err != nil {
+		return nil, err
+	}
+	dir := tsync.SyncedDir(home)
+	return append(roots, index.Root{Source: synced.Source{Root: dir}, Dir: dir}), nil
+}
+
+// agentRoots is this machine's own agent data, which is what sync push
+// sends. Pulled sessions are never pushed on.
+func (r rootFlags) agentRoots() ([]index.Root, error) {
 	cc, cx := claudecode.Source{}, codex.Source{}
 	claudeDir, codexDir := *r.claude, *r.codex
 	var err error

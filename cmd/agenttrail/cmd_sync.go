@@ -1,0 +1,334 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"golang.org/x/term"
+
+	tsync "github.com/kundan121/agenttrail/internal/sync"
+)
+
+const syncUsage = `agenttrail sync: copy sessions between your machines, encrypted.
+
+Usage:
+  agenttrail sync init --folder DIR [flags]   set up this machine
+  agenttrail sync push                        send new and changed sessions
+  agenttrail sync pull                        fetch other machines' sessions and index them
+  agenttrail sync status                      show the setup and what is in the folder
+
+DIR is a folder your machines already share (Syncthing, Dropbox, OneDrive,
+a network share). Sessions are redacted, then encrypted with age before they
+are written there. Each machine only ever adds new files under its own
+directory; nothing in the folder is changed or deleted.
+
+Run "agenttrail sync <command> -h" for a command's flags.
+`
+
+func (a *app) sync(args []string) int {
+	if len(args) == 0 {
+		_, _ = fmt.Fprint(a.stderr, syncUsage)
+		return 2
+	}
+	switch args[0] {
+	case "init":
+		return a.syncInit(args[1:])
+	case "push":
+		return a.syncPush(args[1:])
+	case "pull":
+		return a.syncPull(args[1:])
+	case "status":
+		return a.syncStatus(args[1:])
+	case "help", "-h", "--help":
+		_, _ = fmt.Fprint(a.stdout, syncUsage)
+		return 0
+	default:
+		_, _ = fmt.Fprintf(a.stderr, "agenttrail: unknown sync command %q\n\n%s", args[0], syncUsage)
+		return 2
+	}
+}
+
+// remapFlags collects repeated --remap FROM=TO flags.
+type remapFlags []tsync.Remap
+
+func (r *remapFlags) String() string { return "" }
+func (r *remapFlags) Set(s string) error {
+	m, err := tsync.ParseRemap(s)
+	if err != nil {
+		return err
+	}
+	*r = append(*r, m)
+	return nil
+}
+
+func (a *app) syncInit(args []string) int {
+	fs := newFlags("sync init", `agenttrail sync init --folder DIR: set up sync on this machine.
+
+The first machine makes a new key (identity.txt in the agenttrail home dir).
+Copy that file to each other machine and pass it with --identity there.
+Or use --passphrase on every machine instead (read from
+$AGENTTRAIL_PASSPHRASE, or asked for).`, a.stderr)
+	folder := fs.String("folder", "", "shared folder to sync through (required)")
+	name := fs.String("name", "", "a name for this machine, stored only inside the encrypted bundles (default: host name)")
+	identity := fs.String("identity", "", "use the key file from your first machine")
+	pass := fs.Bool("passphrase", false, "use a passphrase instead of a key file")
+	var remaps remapFlags
+	fs.Var(&remaps, "remap", "rewrite paths from other machines, FROM=TO (repeatable), e.g. /home/me/code=C:\\Users\\me\\code")
+	if _, err := parseInterspersed(fs, args); err != nil {
+		return usageErr(err)
+	}
+	if *folder == "" {
+		fs.Usage()
+		return 2
+	}
+	if *pass && *identity != "" {
+		return a.errorf("use either --identity or --passphrase, not both")
+	}
+	home, err := tsync.Home()
+	if err != nil {
+		return a.errorf("%v", err)
+	}
+	if _, err := tsync.LoadConfig(home); err == nil {
+		return a.errorf("sync is already set up here; edit %s to change it", tsync.ConfigPath(home))
+	} else if !errors.Is(err, tsync.ErrNotConfigured) {
+		return a.errorf("%v", err)
+	}
+	dir, err := filepath.Abs(*folder)
+	if err != nil {
+		return a.errorf("%v", err)
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return a.errorf("%s is not a folder", dir)
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return a.errorf("%v", err)
+	}
+	id, err := tsync.NewMachineID()
+	if err != nil {
+		return a.errorf("%v", err)
+	}
+	if *name == "" {
+		*name, _ = os.Hostname()
+	}
+	cfg := &tsync.Config{Backend: "folder", Folder: dir, MachineID: id, MachineName: *name, Key: tsync.KeyIdentity, Remap: remaps}
+
+	idPath := tsync.IdentityPath(home)
+	newKey := false
+	switch {
+	case *pass:
+		cfg.Key = tsync.KeyPassphrase
+		if _, err := a.passphraseKey(); err != nil {
+			return a.errorf("%v", err)
+		}
+	case *identity != "":
+		if _, err := os.Stat(idPath); err == nil {
+			return a.errorf("%s already exists; not replacing it", idPath)
+		}
+		pub, err := tsync.CopyIdentity(*identity, idPath)
+		if err != nil {
+			return a.errorf("%v", err)
+		}
+		a.printf("using key %s\n", pub)
+	default:
+		if _, err := os.Stat(idPath); err == nil {
+			if _, err := tsync.LoadIdentity(idPath); err != nil {
+				return a.errorf("%v", err)
+			}
+			a.printf("using the existing key in %s\n", idPath)
+			break
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return a.errorf("%v", err)
+		}
+		pub, err := tsync.GenerateIdentity(idPath)
+		if err != nil {
+			return a.errorf("%v", err)
+		}
+		newKey = true
+		a.printf("made a new key %s\nin %s\nCopy that file to your other machines and run \"agenttrail sync init --identity <file>\" there.\nKeep it private: anyone with it can read your synced sessions.\n", pub, idPath)
+	}
+	if err := tsync.SaveConfig(home, cfg); err != nil {
+		return a.errorf("%v", err)
+	}
+	a.printf("sync set up: machine %s (%s), folder %s\n", cfg.MachineName, cfg.MachineID, dir)
+	if newKey {
+		if names, err := cfg.Store().List(); err == nil && len(names) > 0 {
+			_, _ = fmt.Fprintf(a.stderr, "warning: the folder already has bundles from other machines. A new key can't read them;\nif they were made with another key, copy that identity.txt here instead.\n")
+		}
+	}
+	return 0
+}
+
+// syncSetup loads the config and key.
+func (a *app) syncSetup() (string, *tsync.Config, *tsync.Key, error) {
+	home, err := tsync.Home()
+	if err != nil {
+		return "", nil, nil, err
+	}
+	cfg, err := tsync.LoadConfig(home)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	var key *tsync.Key
+	if cfg.Key == tsync.KeyPassphrase {
+		key, err = a.passphraseKey()
+	} else {
+		key, err = tsync.LoadIdentity(tsync.IdentityPath(home))
+	}
+	return home, cfg, key, err
+}
+
+// passphraseKey reads the passphrase from $AGENTTRAIL_PASSPHRASE or the
+// terminal.
+func (a *app) passphraseKey() (*tsync.Key, error) {
+	pass, ok := os.LookupEnv("AGENTTRAIL_PASSPHRASE")
+	if !ok {
+		fd := int(os.Stdin.Fd())
+		if !term.IsTerminal(fd) {
+			return nil, errors.New("set AGENTTRAIL_PASSPHRASE or run in a terminal to enter the passphrase")
+		}
+		_, _ = fmt.Fprint(a.stderr, "sync passphrase: ")
+		b, err := term.ReadPassword(fd)
+		_, _ = fmt.Fprintln(a.stderr)
+		if err != nil {
+			return nil, err
+		}
+		pass = string(b)
+	}
+	return tsync.PassphraseKey(pass)
+}
+
+func (a *app) syncPush(args []string) int {
+	fs := newFlags("sync push", "agenttrail sync push: send sessions that are new or changed since the last push.\n\nSecrets are redacted first; the redacted sessions are encrypted before they are written to the folder.", a.stderr)
+	rf := addRootFlags(fs)
+	asJSON := fs.Bool("json", false, "print the result as JSON")
+	if _, err := parseInterspersed(fs, args); err != nil {
+		return usageErr(err)
+	}
+	home, cfg, key, err := a.syncSetup()
+	if err != nil {
+		return a.errorf("%v", err)
+	}
+	roots, err := rf.agentRoots()
+	if err != nil {
+		return a.errorf("%v", err)
+	}
+	res, err := tsync.Push(home, cfg, key, cfg.Store(), roots, time.Now())
+	if err != nil {
+		return a.errorf("push: %v", err)
+	}
+	if *asJSON {
+		return a.writeJSON(res)
+	}
+	a.printf("pushed %d sessions in %d bundles (%d unchanged", res.Sent, len(res.Bundles), res.Unchanged)
+	if res.Failed > 0 {
+		a.printf(", %d failed", res.Failed)
+	}
+	a.printf(")\n")
+	if len(res.Redacted) > 0 {
+		var parts []string
+		total := 0
+		for _, f := range res.Redacted {
+			parts = append(parts, fmt.Sprintf("%s %d", f.Rule, f.Count))
+			total += f.Count
+		}
+		_, _ = fmt.Fprintf(a.stderr, "redacted %d secrets before encrypting (%s)\n", total, strings.Join(parts, ", "))
+	}
+	for _, w := range res.Warnings {
+		_, _ = fmt.Fprintf(a.stderr, "warning: %s\n", w)
+	}
+	return 0
+}
+
+func (a *app) syncPull(args []string) int {
+	fs := newFlags("sync pull", "agenttrail sync pull: fetch sessions other machines pushed, then update the index.", a.stderr)
+	db := dbFlag(fs)
+	rf := addRootFlags(fs)
+	asJSON := fs.Bool("json", false, "print the result as JSON")
+	if _, err := parseInterspersed(fs, args); err != nil {
+		return usageErr(err)
+	}
+	home, cfg, key, err := a.syncSetup()
+	if err != nil {
+		return a.errorf("%v", err)
+	}
+	res, err := tsync.Pull(home, cfg, key, cfg.Store())
+	if err != nil {
+		return a.errorf("pull: %v", err)
+	}
+	roots, err := rf.roots()
+	if err != nil {
+		return a.errorf("%v", err)
+	}
+	ix, _, err := openIndex(*db)
+	if err != nil {
+		return a.errorf("%v", err)
+	}
+	defer func() { _ = ix.Close() }()
+	if _, err := ix.Update(roots); err != nil {
+		return a.errorf("index: %v", err)
+	}
+	if *asJSON {
+		return a.writeJSON(res)
+	}
+	if res.Bundles == 0 {
+		a.printf("nothing new from other machines\n")
+		return 0
+	}
+	a.printf("pulled %d sessions from %d bundles (%s) and updated the index\n", res.Sessions, res.Bundles, strings.Join(res.Machines, ", "))
+	return 0
+}
+
+func (a *app) syncStatus(args []string) int {
+	fs := newFlags("sync status", "agenttrail sync status: show the sync setup and how many bundles each machine has written.", a.stderr)
+	if _, err := parseInterspersed(fs, args); err != nil {
+		return usageErr(err)
+	}
+	home, err := tsync.Home()
+	if err != nil {
+		return a.errorf("%v", err)
+	}
+	cfg, err := tsync.LoadConfig(home)
+	if err != nil {
+		return a.errorf("%v", err)
+	}
+	a.printf("machine  %s (%s)\nfolder   %s\nkey      %s\n", cfg.MachineName, cfg.MachineID, cfg.Folder, cfg.Key)
+	for _, r := range cfg.Remap {
+		a.printf("remap    %s -> %s\n", r.From, r.To)
+	}
+	counts, err := tsync.MachineCount(cfg.Store())
+	if err != nil {
+		return a.errorf("%v", err)
+	}
+	ids := make([]string, 0, len(counts))
+	for id := range counts {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		me := ""
+		if id == cfg.MachineID {
+			me = " (this machine)"
+		}
+		a.printf("bundles  %s: %d%s\n", id, counts[id], me)
+	}
+	if len(ids) == 0 {
+		a.printf("bundles  none yet\n")
+	}
+	return 0
+}
+
+func (a *app) writeJSON(v any) int {
+	enc := json.NewEncoder(a.stdout)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return a.errorf("%v", err)
+	}
+	return 0
+}
