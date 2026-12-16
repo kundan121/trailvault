@@ -60,12 +60,20 @@ func NewGit(url, branch, dir string) *Git {
 
 // gitIdentity is the author and committer of every commit trailvault makes
 // (including rebased ones), so commits don't carry the user's name, email
-// or host name.
-var gitIdentity = []string{"-c", "user.name=trailvault", "-c", "user.email=trailvault@localhost"}
+// or host name. Signing is off too: a global commit.gpgsign would either
+// fail every commit or stamp the user's key ID on it.
+var gitIdentity = []string{"-c", "user.name=trailvault", "-c", "user.email=trailvault@localhost", "-c", "commit.gpgsign=false"}
+
+// noHooksDir is a directory that never exists. Pointing core.hooksPath at
+// it keeps the user's global hooks (pre-commit, gitleaks, policy hooks)
+// out of trailvault's own commits, rebases and pushes.
+const noHooksDir = "trailvault-no-hooks"
 
 // git runs one git command in the working copy.
 func (g *Git) git(args ...string) (string, error) {
-	cmd := exec.Command("git", append(gitIdentity[:len(gitIdentity):len(gitIdentity)], args...)...)
+	hooks := "core.hooksPath=" + filepath.ToSlash(filepath.Join(g.dir, ".git", noHooksDir))
+	full := append(gitIdentity[:len(gitIdentity):len(gitIdentity)], "-c", hooks)
+	cmd := exec.Command("git", append(full, args...)...)
 	cmd.Dir = g.dir
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
@@ -169,12 +177,26 @@ func (g *Git) Fetch() error {
 		return err
 	}
 	if _, err := g.git("rebase", "-q", g.remoteRef()); err != nil {
-		if _, aerr := g.git("rebase", "--abort"); aerr != nil {
-			err = errors.Join(err, aerr)
+		// Only abort a rebase that actually started; otherwise git's
+		// "No rebase in progress?" would bury the real error.
+		if g.rebasing() {
+			if _, aerr := g.git("rebase", "--abort"); aerr != nil {
+				err = errors.Join(err, aerr)
+			}
 		}
 		return err
 	}
 	return nil
+}
+
+// rebasing reports whether a rebase is stopped half way in the working copy.
+func (g *Git) rebasing() bool {
+	for _, d := range []string{"rebase-merge", "rebase-apply"} {
+		if _, err := os.Stat(filepath.Join(g.dir, ".git", d)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // Publish implements Remote. It commits any bundles not committed yet and
@@ -191,7 +213,7 @@ func (g *Git) Publish() error {
 		return err
 	}
 	if !clean {
-		if _, err := g.git("commit", "-q", "-m", "trailvault: add bundles"); err != nil {
+		if _, err := g.git("commit", "-q", "--no-verify", "-m", "trailvault: add bundles"); err != nil {
 			return err
 		}
 	}
@@ -215,7 +237,7 @@ func (g *Git) Publish() error {
 				return nil
 			}
 		}
-		if _, pushErr = g.git("push", "-q", "origin", "HEAD:refs/heads/"+g.branch); pushErr == nil {
+		if _, pushErr = g.git("push", "-q", "--no-verify", "origin", "HEAD:refs/heads/"+g.branch); pushErr == nil {
 			// Record what the remote now has without another round trip.
 			_, err := g.git("update-ref", g.remoteRef(), "HEAD")
 			return err

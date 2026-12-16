@@ -206,6 +206,58 @@ func TestGitPublishLater(t *testing.T) {
 	}
 }
 
+// The user's global git config asks for signed commits (with no working
+// gpg) and has hooks that all fail. trailvault's commits, rebases and
+// pushes must neither run the hooks nor try to sign.
+func TestGitIgnoresUserSigningAndHooks(t *testing.T) {
+	needGit(t)
+	tmp := t.TempDir()
+	hooks := filepath.Join(tmp, "hooks")
+	ran := filepath.Join(tmp, "hook-ran")
+	if err := os.MkdirAll(hooks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"pre-commit", "commit-msg", "pre-push", "pre-rebase", "post-rewrite"} {
+		script := "#!/bin/sh\necho " + h + " >> '" + filepath.ToSlash(ran) + "'\nexit 1\n"
+		if err := os.WriteFile(filepath.Join(hooks, h), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	global := filepath.Join(tmp, "gitconfig")
+	cfg := "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = " + filepath.ToSlash(filepath.Join(tmp, "no-such-gpg")) +
+		"\n[core]\n\thooksPath = " + filepath.ToSlash(hooks) + "\n"
+	if err := os.WriteFile(global, []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+
+	url := bareRepo(t, filepath.Join(tmp, "vault.git"))
+	key := newKey(t)
+	a := newGitMachine(t, url, "laptop")
+	b := newGitMachine(t, url, "workstation")
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+
+	if _, err := Push(a.home, a.cfg, key, a.cfg.Store(a.home), a.roots, now); err != nil {
+		t.Fatalf("A push: %v", err)
+	}
+	// B hasn't pulled, so its push is rejected, rebased and sent again.
+	if _, err := Push(b.home, b.cfg, key, b.cfg.Store(b.home), b.roots, now); err != nil {
+		t.Fatalf("B push (rebase): %v", err)
+	}
+	if pr, err := Pull(a.home, a.cfg, key, a.cfg.Store(a.home)); err != nil || pr.Bundles != 1 {
+		t.Fatalf("A pull: %+v %v", pr, err)
+	}
+	if n := runGit(t, url, "rev-list", "--count", "main"); n != "2" {
+		t.Fatalf("remote has %s commits, want 2", n)
+	}
+	if got, err := os.ReadFile(ran); err == nil {
+		t.Fatalf("user hooks ran: %s", got)
+	}
+	if sig := runGit(t, url, "log", "--format=%G?", "main"); strings.Trim(sig, "N\n") != "" {
+		t.Fatalf("commits are signed: %q", sig)
+	}
+}
+
 func TestGitConfig(t *testing.T) {
 	base := Config{Backend: "git", MachineID: "0123456789abcdef", Key: KeyIdentity}
 	for _, tc := range []struct {
