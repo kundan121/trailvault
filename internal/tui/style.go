@@ -6,7 +6,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
 
-	"github.com/kundan121/agenttrail/internal/index"
+	"github.com/kundan121/trailvault/internal/index"
 )
 
 var styles = struct {

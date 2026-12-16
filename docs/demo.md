@@ -7,7 +7,7 @@ To re-record it (Docker only, nothing installed locally):
 
 ```sh
 docker run --rm -v "$PWD":/src -w /src -e CGO_ENABLED=0 golang:1.25-bookworm \
-  go build -o dist/demo/agenttrail ./cmd/agenttrail
+  go build -o dist/demo/trailvault ./cmd/trailvault
 docker run --rm -v "$PWD":/vhs -w /vhs ghcr.io/charmbracelet/vhs docs/demo.tape
 ```
 

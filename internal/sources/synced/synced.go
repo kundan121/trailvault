@@ -1,6 +1,6 @@
-// Package synced reads sessions that "agenttrail sync pull" copied from
+// Package synced reads sessions that "trailvault sync pull" copied from
 // other machines. Each one is a normalized model.Session saved as JSON, one
-// file per session, under <agenttrail home>/synced/<machine-id>/.
+// file per session, under <trailvault home>/synced/<machine-id>/.
 package synced
 
 import (
@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/kundan121/agenttrail/internal/model"
-	"github.com/kundan121/agenttrail/internal/sources"
+	"github.com/kundan121/trailvault/internal/model"
+	"github.com/kundan121/trailvault/internal/sources"
 )
 
 // Suffix ends every synced session file name.
@@ -22,7 +22,7 @@ const Suffix = ".session.json"
 // Source reads synced session files. Sessions keep the agent they came from,
 // so Agent returns "" and callers should use Owns to pick this reader.
 type Source struct {
-	// Root is <agenttrail home>/synced.
+	// Root is <trailvault home>/synced.
 	Root string
 }
 

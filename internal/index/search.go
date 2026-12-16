@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/kundan121/agenttrail/internal/model"
+	"github.com/kundan121/trailvault/internal/model"
 )
 
 // Query is a search request.

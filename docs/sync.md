@@ -1,8 +1,8 @@
 # Sync
 
-`agenttrail sync` copies your sessions between machines through a folder they
+`trailvault sync` copies your sessions between machines through a folder they
 already share: Syncthing, Dropbox, OneDrive, iCloud Drive, a network share.
-agenttrail doesn't run a server and doesn't talk to the network itself. Getting
+trailvault doesn't run a server and doesn't talk to the network itself. Getting
 the folder from one machine to the other is the sync tool's job.
 
 A git backend is next. S3 may come later.
@@ -12,18 +12,18 @@ A git backend is next. S3 may come later.
 On the first machine:
 
 ```
-agenttrail sync init --folder ~/Sync
-agenttrail sync push
+trailvault sync init --folder ~/Sync
+trailvault sync push
 ```
 
-`init` makes a key, `identity.txt`, in the agenttrail home directory (see
+`init` makes a key, `identity.txt`, in the trailvault home directory (see
 below). Copy that file to each other machine by some private route (USB stick,
 password manager, `scp`), not through the shared folder. Then on each other machine:
 
 ```
-agenttrail sync init --folder ~/Sync --identity /path/to/identity.txt
-agenttrail sync pull
-agenttrail search "auth bug"
+trailvault sync init --folder ~/Sync --identity /path/to/identity.txt
+trailvault sync pull
+trailvault search "auth bug"
 ```
 
 `pull` imports what the other machines pushed and updates the search index, so
@@ -35,11 +35,11 @@ Scheduler. Both are safe to run at any time and on several machines at once.
 ### Passphrase instead of a key file
 
 ```
-agenttrail sync init --folder ~/Sync --passphrase
+trailvault sync init --folder ~/Sync --passphrase
 ```
 
-Use the same passphrase on every machine. agenttrail reads it from
-`$AGENTTRAIL_PASSPHRASE`, or asks for it if that isn't set. It must be at
+Use the same passphrase on every machine. trailvault reads it from
+`$TRAILVAULT_PASSPHRASE`, or asks for it if that isn't set. It must be at
 least 12 characters. A key file is stronger and faster: with a passphrase,
 each bundle costs about a second of scrypt work to encrypt or decrypt.
 
@@ -49,7 +49,7 @@ A session from `/home/me/code/api` on Linux points nowhere on a Windows
 laptop. Tell the Windows machine how paths map:
 
 ```
-agenttrail sync init --folder D:\Sync --identity identity.txt --remap /home/me/code=C:\Users\me\code
+trailvault sync init --folder D:\Sync --identity identity.txt --remap /home/me/code=C:\Users\me\code
 ```
 
 `--remap FROM=TO` can be given more than once. The longest matching `FROM`
@@ -61,9 +61,9 @@ into a fresh `synced` directory (see "Starting over" below).
 
 ## What is stored where
 
-**On each machine**, in the agenttrail home directory (`$AGENTTRAIL_HOME`, or
-`agenttrail` under the OS config dir: `~/.config/agenttrail`,
-`%AppData%\agenttrail`, `~/Library/Application Support/agenttrail`):
+**On each machine**, in the trailvault home directory (`$TRAILVAULT_HOME`, or
+`trailvault` under the OS config dir: `~/.config/trailvault`,
+`%AppData%\trailvault`, `~/Library/Application Support/trailvault`):
 
 | file | what |
 |---|---|
@@ -73,10 +73,10 @@ into a fresh `synced` directory (see "Starting over" below).
 | `synced/<machine-id>/…` | sessions pulled from other machines, as JSON (already redacted by the machine that pushed them) |
 | `synced/pulled.json` | which bundles have been imported |
 
-**In the shared folder**, under `agenttrail-sync/v1/`:
+**In the shared folder**, under `trailvault-sync/v1/`:
 
 ```
-agenttrail-sync/v1/<machine-id>/<timestamp>-<random>.age
+trailvault-sync/v1/<machine-id>/<timestamp>-<random>.age
 ```
 
 Each `.age` file is a bundle: gzip-compressed JSON of the sessions that were
@@ -105,13 +105,17 @@ won't catch everything, so treat the folder as sensitive anyway.
 ## Never overwriting
 
 Each machine writes only to its own `<machine-id>/` directory, and only new
-files. Nothing in the shared folder is ever changed or deleted by agenttrail.
+files. Nothing in the shared folder is ever changed or deleted by trailvault.
 A session that changes is sent again in a new bundle, and `pull` keeps the
 newest copy. Sync tools don't keep order, so a newer bundle can arrive before
 an older one. `pull` remembers which bundle each session came from and never
-replaces a copy with one from an older bundle. Two machines can push at the
-same moment without conflict. Files a sync tool creates on conflict
-(`… (conflicted copy).age`) are ignored.
+replaces a copy with one from an older bundle. Bundle order comes from the
+pushing machine's clock. If that clock jumps backwards (NTP fixing a fast
+clock), its next bundle sorts as older and other machines keep the previous
+copy until a later push, once the clock has caught up.
+
+Two machines can push at the same moment without conflict. Files a sync tool
+creates on conflict (`… (conflicted copy).age`) are ignored.
 
 A bundle that can't be read is skipped, and `pull` imports everything else.
 That covers a machine set up with another key, a file that is still half
@@ -139,7 +143,7 @@ bundles by hand. Do that only after every machine has pulled them.
   push/pull between two simulated machines. Those tests also check that only
   new bundles are written, that old bundles stay byte-for-byte the same, that
   the fake token is redacted, and that no plaintext is in the folder.
-- `cmd/agenttrail`: `sync init/push/pull/status` end to end, and search and
+- `cmd/trailvault`: `sync init/push/pull/status` end to end, and search and
   show on pulled sessions.
 - Two Docker containers sharing a folder, with
   [scripts/e2e-sync.sh](../scripts/e2e-sync.sh). `laptop` pushes the fixtures

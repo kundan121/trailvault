@@ -58,7 +58,7 @@ It will miss a secret with no recognisable shape. Treat it as a safety net.
 
   ```sh
   docker run --rm -v "$PWD":/src -w /src golang:1.25-bookworm sh -c \
-    'AGENTTRAIL_FP_DIR=$(go env GOROOT)/src go test -run FalsePositiveRate -v ./internal/redact/'
+    'TRAILVAULT_FP_DIR=$(go env GOROOT)/src go test -run FalsePositiveRate -v ./internal/redact/'
   ```
 
 ## Results

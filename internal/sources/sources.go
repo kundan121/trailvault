@@ -15,7 +15,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/kundan121/agenttrail/internal/model"
+	"github.com/kundan121/trailvault/internal/model"
 )
 
 // Source reads one agent's session files.

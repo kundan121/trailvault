@@ -1,4 +1,4 @@
-// Command agenttrail searches, exports and syncs coding-agent sessions.
+// Command trailvault searches, exports and syncs coding-agent sessions.
 package main
 
 import (
@@ -10,10 +10,10 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-const usage = `agenttrail: search, export and sync coding-agent sessions
+const usage = `trailvault: search, export and sync coding-agent sessions
 
 Usage:
-  agenttrail <command> [flags]
+  trailvault <command> [flags]
 
 Commands:
   index      scan Claude Code and Codex session files and update the search index
@@ -25,7 +25,7 @@ Commands:
   version    print the version
   help       show this help
 
-Run "agenttrail <command> -h" for a command's flags.
+Run "trailvault <command> -h" for a command's flags.
 `
 
 func main() {
@@ -59,19 +59,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "sync":
 		return a.sync(args[1:])
 	case "version", "--version", "-v":
-		_, _ = fmt.Fprintf(stdout, "agenttrail %s\n", version)
+		_, _ = fmt.Fprintf(stdout, "trailvault %s\n", version)
 		return 0
 	case "help", "--help", "-h":
 		_, _ = fmt.Fprint(stdout, usage)
 		return 0
 	default:
-		_, _ = fmt.Fprintf(stderr, "agenttrail: unknown command %q\n\n%s", args[0], usage)
+		_, _ = fmt.Fprintf(stderr, "trailvault: unknown command %q\n\n%s", args[0], usage)
 		return 2
 	}
 }
 
 func (a *app) errorf(format string, args ...any) int {
-	_, _ = fmt.Fprintf(a.stderr, "agenttrail: "+format+"\n", args...)
+	_, _ = fmt.Fprintf(a.stderr, "trailvault: "+format+"\n", args...)
 	return 1
 }
 

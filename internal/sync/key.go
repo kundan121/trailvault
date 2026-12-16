@@ -40,7 +40,7 @@ func GenerateIdentity(path string) (string, error) {
 		return "", err
 	}
 	pub := id.Recipient().String()
-	content := fmt.Sprintf("# agenttrail sync key, created %s\n# public key: %s\n# Copy this file to your other machines. Anyone who has it can read your synced sessions.\n%s\n",
+	content := fmt.Sprintf("# trailvault sync key, created %s\n# public key: %s\n# Copy this file to your other machines. Anyone who has it can read your synced sessions.\n%s\n",
 		time.Now().UTC().Format(time.RFC3339), pub, id.String())
 	if err := writeNew(path, []byte(content)); err != nil {
 		return "", err

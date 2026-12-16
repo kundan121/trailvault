@@ -41,12 +41,12 @@ func TestWalkMissingRoot(t *testing.T) {
 }
 
 func TestHomeDir(t *testing.T) {
-	t.Setenv("AGENTTRAIL_TEST_HOME", "/somewhere")
-	if got, _ := HomeDir("AGENTTRAIL_TEST_HOME", ".x"); got != "/somewhere" {
+	t.Setenv("TRAILVAULT_TEST_HOME", "/somewhere")
+	if got, _ := HomeDir("TRAILVAULT_TEST_HOME", ".x"); got != "/somewhere" {
 		t.Errorf("got %q", got)
 	}
-	t.Setenv("AGENTTRAIL_TEST_HOME", "")
-	got, err := HomeDir("AGENTTRAIL_TEST_HOME", ".x")
+	t.Setenv("TRAILVAULT_TEST_HOME", "")
+	got, err := HomeDir("TRAILVAULT_TEST_HOME", ".x")
 	if err != nil {
 		t.Skip("no home directory:", err)
 	}

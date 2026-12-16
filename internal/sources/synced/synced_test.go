@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kundan121/agenttrail/internal/model"
+	"github.com/kundan121/trailvault/internal/model"
 )
 
 func TestFileName(t *testing.T) {

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kundan121/agenttrail/internal/index"
-	"github.com/kundan121/agenttrail/internal/model"
+	"github.com/kundan121/trailvault/internal/index"
+	"github.com/kundan121/trailvault/internal/model"
 )
 
 // Agent accepts the agent names people are likely to type.

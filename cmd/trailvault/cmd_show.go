@@ -8,14 +8,14 @@ import (
 	"os"
 	"strings"
 
-	"github.com/kundan121/agenttrail/internal/index"
-	"github.com/kundan121/agenttrail/internal/model"
-	"github.com/kundan121/agenttrail/internal/redact"
-	"github.com/kundan121/agenttrail/internal/render"
-	"github.com/kundan121/agenttrail/internal/sources"
-	"github.com/kundan121/agenttrail/internal/sources/claudecode"
-	"github.com/kundan121/agenttrail/internal/sources/codex"
-	"github.com/kundan121/agenttrail/internal/sources/synced"
+	"github.com/kundan121/trailvault/internal/index"
+	"github.com/kundan121/trailvault/internal/model"
+	"github.com/kundan121/trailvault/internal/redact"
+	"github.com/kundan121/trailvault/internal/render"
+	"github.com/kundan121/trailvault/internal/sources"
+	"github.com/kundan121/trailvault/internal/sources/claudecode"
+	"github.com/kundan121/trailvault/internal/sources/codex"
+	"github.com/kundan121/trailvault/internal/sources/synced"
 )
 
 var sourceFor = map[model.Agent]sources.Source{
@@ -36,7 +36,7 @@ func loadSession(dbPath, ref string) (*model.Session, error) {
 		return nil, err
 	}
 	if len(hits) == 0 {
-		return nil, fmt.Errorf("no session matches %q (run \"agenttrail index\" if it's new)", ref)
+		return nil, fmt.Errorf("no session matches %q (run \"trailvault index\" if it's new)", ref)
 	}
 	if len(hits) > 1 && hits[0].ID != ref {
 		var b strings.Builder
@@ -88,7 +88,7 @@ func (r renderFlags) options() render.Options {
 }
 
 func (a *app) show(args []string) int {
-	fs := newFlags("show", "agenttrail show [flags] <id>: print a session in the terminal.\n\nThe id can be a unique prefix. Text is shown as is; use --redact before sharing your screen.", a.stderr)
+	fs := newFlags("show", "trailvault show [flags] <id>: print a session in the terminal.\n\nThe id can be a unique prefix. Text is shown as is; use --redact before sharing your screen.", a.stderr)
 	db := dbFlag(fs)
 	rf := addRenderFlags(fs)
 	doRedact := fs.Bool("redact", false, "hide secrets")
@@ -126,7 +126,7 @@ func (a *app) show(args []string) int {
 }
 
 func (a *app) export(args []string) int {
-	fs := newFlags("export", "agenttrail export [flags] <id>: write a session as Markdown.\n\nSecrets are redacted unless you pass --no-redact.", a.stderr)
+	fs := newFlags("export", "trailvault export [flags] <id>: write a session as Markdown.\n\nSecrets are redacted unless you pass --no-redact.", a.stderr)
 	db := dbFlag(fs)
 	rf := addRenderFlags(fs)
 	_ = fs.Bool("md", true, "Markdown output (the only format for now)")

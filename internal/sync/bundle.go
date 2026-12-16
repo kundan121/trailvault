@@ -66,7 +66,7 @@ func decodeBundle(data []byte, key *Key) (*bundle, error) {
 		return nil, fmt.Errorf("decode: %w", err)
 	}
 	if b.Format != bundleFormat {
-		return nil, fmt.Errorf("bundle format %d is not supported by this version (want %d); upgrade agenttrail", b.Format, bundleFormat)
+		return nil, fmt.Errorf("bundle format %d is not supported by this version (want %d); upgrade trailvault", b.Format, bundleFormat)
 	}
 	return &b, nil
 }

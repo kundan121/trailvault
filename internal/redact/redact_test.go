@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kundan121/agenttrail/internal/model"
+	"github.com/kundan121/trailvault/internal/model"
 )
 
 // Fake secrets are assembled at run time so no secret-shaped literal sits

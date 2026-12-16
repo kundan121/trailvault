@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kundan121/agenttrail/internal/fixtures"
-	"github.com/kundan121/agenttrail/internal/model"
-	"github.com/kundan121/agenttrail/internal/sources/sourcetest"
+	"github.com/kundan121/trailvault/internal/fixtures"
+	"github.com/kundan121/trailvault/internal/model"
+	"github.com/kundan121/trailvault/internal/sources/sourcetest"
 )
 
 func TestGolden(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/kundan121/agenttrail/internal/model"
-	"github.com/kundan121/agenttrail/internal/sources"
+	"github.com/kundan121/trailvault/internal/model"
+	"github.com/kundan121/trailvault/internal/sources"
 )
 
 // Root is one agent's data directory to index.

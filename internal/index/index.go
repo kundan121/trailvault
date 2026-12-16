@@ -17,7 +17,7 @@ import (
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver with FTS5
 
-	"github.com/kundan121/agenttrail/internal/model"
+	"github.com/kundan121/trailvault/internal/model"
 )
 
 // schemaVersion is bumped whenever the schema or what gets indexed changes.
@@ -29,17 +29,17 @@ type Index struct {
 	db *sql.DB
 }
 
-// DefaultPath is where the index lives unless AGENTTRAIL_DB says otherwise:
+// DefaultPath is where the index lives unless TRAILVAULT_DB says otherwise:
 // the OS cache directory, since the index can always be rebuilt.
 func DefaultPath() (string, error) {
-	if p := os.Getenv("AGENTTRAIL_DB"); p != "" {
+	if p := os.Getenv("TRAILVAULT_DB"); p != "" {
 		return p, nil
 	}
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "agenttrail", "index.db"), nil
+	return filepath.Join(dir, "trailvault", "index.db"), nil
 }
 
 // Open opens or creates the index at path.

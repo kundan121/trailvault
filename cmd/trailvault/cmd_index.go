@@ -5,11 +5,11 @@ import (
 	"flag"
 	"time"
 
-	"github.com/kundan121/agenttrail/internal/sources"
+	"github.com/kundan121/trailvault/internal/sources"
 )
 
 func (a *app) index(args []string) int {
-	fs := newFlags("index", "agenttrail index: scan session files and update the search index.\n\nOnly files whose size or modification time changed are read again.", a.stderr)
+	fs := newFlags("index", "trailvault index: scan session files and update the search index.\n\nOnly files whose size or modification time changed are read again.", a.stderr)
 	db := dbFlag(fs)
 	rf := addRootFlags(fs)
 	asJSON := fs.Bool("json", false, "print the result as JSON")

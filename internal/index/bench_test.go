@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kundan121/agenttrail/internal/model"
+	"github.com/kundan121/trailvault/internal/model"
 )
 
 // The benchmark corpus is generated, never real: 10,000 sessions of
@@ -113,7 +113,7 @@ func genSession(r *rand.Rand, z *rand.Zipf, vocab []string, i int) *model.Sessio
 func benchIndex(tb testing.TB) *Index {
 	tb.Helper()
 	benchOnce.Do(func() {
-		benchDir, benchErr = os.MkdirTemp("", "agenttrail-bench-")
+		benchDir, benchErr = os.MkdirTemp("", "trailvault-bench-")
 		if benchErr != nil {
 			return
 		}
@@ -192,10 +192,10 @@ func BenchmarkSearch10k(b *testing.B) {
 }
 
 // TestSearchUnder100ms checks the v0.1 target on the 10k corpus. It builds
-// a big index, so it only runs when AGENTTRAIL_BENCH=1.
+// a big index, so it only runs when TRAILVAULT_BENCH=1.
 func TestSearchUnder100ms(t *testing.T) {
-	if os.Getenv("AGENTTRAIL_BENCH") == "" {
-		t.Skip("set AGENTTRAIL_BENCH=1 to run")
+	if os.Getenv("TRAILVAULT_BENCH") == "" {
+		t.Skip("set TRAILVAULT_BENCH=1 to run")
 	}
 	ix := benchIndex(t)
 	t.Logf("corpus: %d sessions, built in %s, db %.1f MB", benchSessions, benchTook.Round(time.Millisecond), float64(benchSize)/1e6)

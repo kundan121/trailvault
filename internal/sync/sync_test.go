@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kundan121/agenttrail/internal/fixtures"
-	"github.com/kundan121/agenttrail/internal/index"
-	"github.com/kundan121/agenttrail/internal/model"
-	"github.com/kundan121/agenttrail/internal/sources/claudecode"
-	"github.com/kundan121/agenttrail/internal/sources/codex"
-	"github.com/kundan121/agenttrail/internal/sources/synced"
+	"github.com/kundan121/trailvault/internal/fixtures"
+	"github.com/kundan121/trailvault/internal/index"
+	"github.com/kundan121/trailvault/internal/model"
+	"github.com/kundan121/trailvault/internal/sources/claudecode"
+	"github.com/kundan121/trailvault/internal/sources/codex"
+	"github.com/kundan121/trailvault/internal/sources/synced"
 )
 
 func init() { scryptWorkFactor = 10 } // keep passphrase tests fast
@@ -190,7 +190,7 @@ func TestFolder(t *testing.T) {
 	}
 }
 
-// machine is one simulated computer: its own agenttrail home, its own Claude
+// machine is one simulated computer: its own trailvault home, its own Claude
 // Code dir, and the fixtures.
 type machine struct {
 	home   string

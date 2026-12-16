@@ -9,14 +9,14 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/kundan121/agenttrail/internal/model"
-	"github.com/kundan121/agenttrail/internal/redact"
-	"github.com/kundan121/agenttrail/internal/render"
-	"github.com/kundan121/agenttrail/internal/tui"
+	"github.com/kundan121/trailvault/internal/model"
+	"github.com/kundan121/trailvault/internal/redact"
+	"github.com/kundan121/trailvault/internal/render"
+	"github.com/kundan121/trailvault/internal/tui"
 )
 
 func (a *app) tui(args []string) int {
-	fs := newFlags("tui", `agenttrail tui [flags] [words...]: browse and search sessions interactively.
+	fs := newFlags("tui", `trailvault tui [flags] [words...]: browse and search sessions interactively.
 
 Type to search. agent:codex, project:NAME and since:7d in the search box
 filter the list. Enter opens a session, ctrl+e exports it as Markdown
@@ -32,7 +32,7 @@ redacted. Keep that in mind before sharing your screen.`, a.stderr)
 		return usageErr(err)
 	}
 	if !isTerminal(os.Stdout) || !isTerminal(os.Stdin) {
-		return a.errorf("tui needs a terminal; use \"agenttrail search\" in scripts")
+		return a.errorf("tui needs a terminal; use \"trailvault search\" in scripts")
 	}
 	ix, _, err := openIndex(*db)
 	if err != nil {
@@ -68,7 +68,7 @@ redacted. Keep that in mind before sharing your screen.`, a.stderr)
 func exportToDir(s *model.Session, dir string) (string, error) {
 	var rep redact.Report
 	md := render.Markdown(redact.Session(s, &rep), render.DefaultOptions)
-	name := "agenttrail-" + safeName(s.ID) + ".md"
+	name := "trailvault-" + safeName(s.ID) + ".md"
 	path := filepath.Join(dir, name)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, os.ErrExist) {
