@@ -258,6 +258,19 @@ func TestGitIgnoresUserSigningAndHooks(t *testing.T) {
 	}
 }
 
+func TestValidBranch(t *testing.T) {
+	for _, b := range []string{"main", "master", "sync/laptop", "v1.2", "_x", "a-b_c.d"} {
+		if !ValidBranch(b) {
+			t.Errorf("ValidBranch(%q) = false, want true", b)
+		}
+	}
+	for _, b := range []string{"", ".foo", "foo.lock", "a//b", "a/", "a/.b", "a..b", "a.", "-x", "a b", "a~1", "a:b", "@"} {
+		if ValidBranch(b) {
+			t.Errorf("ValidBranch(%q) = true, want false", b)
+		}
+	}
+}
+
 func TestGitConfig(t *testing.T) {
 	base := Config{Backend: "git", MachineID: "0123456789abcdef", Key: KeyIdentity}
 	for _, tc := range []struct {

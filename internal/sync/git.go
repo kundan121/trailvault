@@ -32,6 +32,21 @@ const publishTries = 5
 
 var gitBranchRe = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._/-]*$`)
 
+// ValidBranch reports whether b is a branch name trailvault accepts: a
+// conservative subset of what git check-ref-format allows, so a bad name
+// is caught with a clear message instead of a git error later.
+func ValidBranch(b string) bool {
+	if !gitBranchRe.MatchString(b) || strings.Contains(b, "..") || strings.HasSuffix(b, ".") {
+		return false
+	}
+	for _, part := range strings.Split(b, "/") {
+		if part == "" || strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return false
+		}
+	}
+	return true
+}
+
 // Git keeps bundles in a git repository, typically a private repo on GitHub,
 // GitLab or your own server. It runs the git command, so your SSH keys and
 // credential helpers work as usual.
@@ -153,6 +168,29 @@ func (g *Git) remoteRef() string { return "refs/remotes/origin/" + g.branch }
 // hasRef reports whether ref names a commit.
 func (g *Git) hasRef(ref string) (bool, error) {
 	return g.ok("rev-parse", "-q", "--verify", ref+"^{commit}")
+}
+
+// OtherBranches returns the remote's branches as of the last Fetch, but
+// only when this machine's branch isn't among them. A non-empty result
+// usually means a mistyped --branch: this machine would see nothing from
+// the others and push to a branch of its own.
+func (g *Git) OtherBranches() ([]string, error) {
+	out, err := g.git("for-each-ref", "--format=%(refname)", "refs/remotes/origin/")
+	if err != nil {
+		return nil, err
+	}
+	var others []string
+	for _, ref := range strings.Fields(out) {
+		b := strings.TrimPrefix(ref, "refs/remotes/origin/")
+		switch b {
+		case g.branch:
+			return nil, nil
+		case "HEAD":
+		default:
+			others = append(others, b)
+		}
+	}
+	return others, nil
 }
 
 // Fetch implements Remote. Local commits that haven't been pushed yet are

@@ -46,7 +46,9 @@ trailvault sync init --git git@github.com:me/my-sessions.git
 trailvault sync init --git git@github.com:me/my-sessions.git --identity /path/to/identity.txt   # other machines
 ```
 
-`--branch` picks the branch (default `main`). Any URL `git clone` takes works,
+`--branch` picks the branch (default `main`). If the repo already has
+branches but not that one, `init` warns, since a mistyped branch would
+quietly keep this machine apart from the others. Any URL `git clone` takes works,
 including a path to a bare repo on a mounted drive. `init` fetches once to
 check the repo can be reached and saves nothing if it can't. Don't put a
 token in the URL: use SSH or a credential helper. (If you do, trailvault hides

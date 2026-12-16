@@ -141,6 +141,16 @@ $TRAILVAULT_PASSPHRASE, or asked for).`, a.stderr)
 			return a.errorf("%v", err)
 		}
 	}
+	if g, ok := store.(*tsync.Git); ok {
+		others, err := g.OtherBranches()
+		if err != nil {
+			return a.errorf("%v", err)
+		}
+		if len(others) > 0 {
+			_, _ = fmt.Fprintf(a.stderr, "warning: the repo has no branch %q, only %s.\nIf your other machines sync to one of those, set git.branch in %s.\n",
+				*branch, strings.Join(others, ", "), tsync.ConfigPath(home))
+		}
+	}
 
 	idPath := tsync.IdentityPath(home)
 	newKey := false
