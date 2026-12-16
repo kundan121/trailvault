@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kundan121/agenttrail/internal/model"
-	"github.com/kundan121/agenttrail/internal/sources"
+	"github.com/kundan121/trailvault/internal/model"
+	"github.com/kundan121/trailvault/internal/sources"
 )
 
 // Source reads Claude Code sessions.

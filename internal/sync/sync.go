@@ -12,11 +12,11 @@ import (
 	"sort"
 	"time"
 
-	"github.com/kundan121/agenttrail/internal/index"
-	"github.com/kundan121/agenttrail/internal/model"
-	"github.com/kundan121/agenttrail/internal/redact"
-	"github.com/kundan121/agenttrail/internal/sources"
-	"github.com/kundan121/agenttrail/internal/sources/synced"
+	"github.com/kundan121/trailvault/internal/index"
+	"github.com/kundan121/trailvault/internal/model"
+	"github.com/kundan121/trailvault/internal/redact"
+	"github.com/kundan121/trailvault/internal/sources"
+	"github.com/kundan121/trailvault/internal/sources/synced"
 )
 
 // Key types.
@@ -35,17 +35,17 @@ type Config struct {
 	Remap       []Remap `json:"remap,omitempty"`
 }
 
-// Home is agenttrail's own directory: $AGENTTRAIL_HOME, or "agenttrail" in
+// Home is trailvault's own directory: $TRAILVAULT_HOME, or "trailvault" in
 // the OS config dir. It holds the sync config, the key and synced sessions.
 func Home() (string, error) {
-	if h := os.Getenv("AGENTTRAIL_HOME"); h != "" {
+	if h := os.Getenv("TRAILVAULT_HOME"); h != "" {
 		return filepath.Abs(h)
 	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "agenttrail"), nil
+	return filepath.Join(dir, "trailvault"), nil
 }
 
 // Paths inside home.
@@ -62,7 +62,7 @@ func pullStatePath(home string) string {
 }
 
 // ErrNotConfigured means "sync init" hasn't been run.
-var ErrNotConfigured = errors.New(`sync is not set up, run "agenttrail sync init" first`)
+var ErrNotConfigured = errors.New(`sync is not set up, run "trailvault sync init" first`)
 
 // LoadConfig reads <home>/sync.json.
 func LoadConfig(home string) (*Config, error) {
@@ -164,7 +164,7 @@ func saveJSON(path string, v any) error {
 }
 
 // writeFileAtomic replaces path with data via a temp file and rename. It is
-// only used for agenttrail's own files in its home directory.
+// only used for trailvault's own files in its home directory.
 func writeFileAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err

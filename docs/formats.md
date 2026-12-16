@@ -1,6 +1,6 @@
 # Session file formats
 
-This is what agenttrail reads, and what I know about each format. Neither
+This is what trailvault reads, and what I know about each format. Neither
 Claude Code nor Codex promises a stable on-disk format, so the readers ignore
 fields they don't know, skip lines they can't parse, and keep a parser per
 format version.

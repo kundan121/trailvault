@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kundan121/agenttrail/internal/fixtures"
-	"github.com/kundan121/agenttrail/internal/model"
-	"github.com/kundan121/agenttrail/internal/sources"
-	"github.com/kundan121/agenttrail/internal/sources/claudecode"
-	"github.com/kundan121/agenttrail/internal/sources/codex"
+	"github.com/kundan121/trailvault/internal/fixtures"
+	"github.com/kundan121/trailvault/internal/model"
+	"github.com/kundan121/trailvault/internal/sources"
+	"github.com/kundan121/trailvault/internal/sources/claudecode"
+	"github.com/kundan121/trailvault/internal/sources/codex"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")

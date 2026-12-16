@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kundan121/agenttrail/internal/fixtures"
-	"github.com/kundan121/agenttrail/internal/index"
-	"github.com/kundan121/agenttrail/internal/model"
+	"github.com/kundan121/trailvault/internal/fixtures"
+	"github.com/kundan121/trailvault/internal/index"
+	"github.com/kundan121/trailvault/internal/model"
 )
 
 func runCmd(t *testing.T, args ...string) (int, string, string) {
@@ -32,7 +32,7 @@ func TestRun(t *testing.T) {
 		stderrIn string
 	}{
 		{"no args", nil, 2, "", "Usage:"},
-		{"version", []string{"version"}, 0, "agenttrail dev\n", ""},
+		{"version", []string{"version"}, 0, "trailvault dev\n", ""},
 		{"help", []string{"--help"}, 0, "Usage:", ""},
 		{"unknown", []string{"nope"}, 2, "", `unknown command "nope"`},
 		{"search help", []string{"search", "-h"}, 0, "", "full-text search"},
@@ -60,7 +60,7 @@ func TestIndexAndSearch(t *testing.T) {
 
 	// Empty index gives a hint, not a crash.
 	code, _, errs := runCmd(t, "search", "--db", db, "anything")
-	if code != 1 || !strings.Contains(errs, "Run \"agenttrail index\" first") {
+	if code != 1 || !strings.Contains(errs, "Run \"trailvault index\" first") {
 		t.Fatalf("empty index: code %d stderr %q", code, errs)
 	}
 

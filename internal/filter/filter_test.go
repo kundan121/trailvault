@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kundan121/agenttrail/internal/model"
+	"github.com/kundan121/trailvault/internal/model"
 )
 
 func TestSince(t *testing.T) {

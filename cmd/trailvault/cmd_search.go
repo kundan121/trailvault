@@ -5,14 +5,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kundan121/agenttrail/internal/index"
+	"github.com/kundan121/trailvault/internal/index"
 )
 
 func (a *app) search(args []string) int {
-	fs := newFlags("search", `agenttrail search [flags] <words...>: full-text search across indexed sessions.
+	fs := newFlags("search", `trailvault search [flags] <words...>: full-text search across indexed sessions.
 
 Words are ANDed. Use "quotes" for a phrase and a trailing * for a prefix.
-With no words, lists sessions newest first. Run "agenttrail index" first.`, a.stderr)
+With no words, lists sessions newest first. Run "trailvault index" first.`, a.stderr)
 	db := dbFlag(fs)
 	agent := fs.String("agent", "", "only this agent: claude or codex")
 	project := fs.String("project", "", "only sessions whose project name or directory contains this")
@@ -68,7 +68,7 @@ With no words, lists sessions newest first. Run "agenttrail index" first.`, a.st
 
 	if len(hits) == 0 {
 		if st, err := ix.Stats(); err == nil && st.Sessions == 0 {
-			_, _ = a.stderr.Write([]byte("The index is empty. Run \"agenttrail index\" first.\n"))
+			_, _ = a.stderr.Write([]byte("The index is empty. Run \"trailvault index\" first.\n"))
 		} else {
 			_, _ = a.stderr.Write([]byte("No matches.\n"))
 		}

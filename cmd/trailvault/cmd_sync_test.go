@@ -7,19 +7,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kundan121/agenttrail/internal/fixtures"
-	"github.com/kundan121/agenttrail/internal/index"
-	tsync "github.com/kundan121/agenttrail/internal/sync"
+	"github.com/kundan121/trailvault/internal/fixtures"
+	"github.com/kundan121/trailvault/internal/index"
+	tsync "github.com/kundan121/trailvault/internal/sync"
 )
 
-// TestMain points AGENTTRAIL_HOME at a temp dir so no test reads or writes
-// the real agenttrail home (index and tui now also index synced sessions).
+// TestMain points TRAILVAULT_HOME at a temp dir so no test reads or writes
+// the real trailvault home (index and tui now also index synced sessions).
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "agenttrail-home-")
+	dir, err := os.MkdirTemp("", "trailvault-home-")
 	if err != nil {
 		panic(err)
 	}
-	_ = os.Setenv("AGENTTRAIL_HOME", dir)
+	_ = os.Setenv("TRAILVAULT_HOME", dir)
 	code := m.Run()
 	_ = os.RemoveAll(dir) // the temp dir this test made
 	os.Exit(code)
@@ -31,7 +31,7 @@ func TestSyncCommands(t *testing.T) {
 	empty := t.TempDir()
 
 	// Machine A: set up with a new key and push the fixtures.
-	t.Setenv("AGENTTRAIL_HOME", homeA)
+	t.Setenv("TRAILVAULT_HOME", homeA)
 	code, _, errs := runCmd(t, "sync", "push")
 	if code != 1 || !strings.Contains(errs, "sync init") {
 		t.Fatalf("push before init: %d %q", code, errs)
@@ -54,7 +54,7 @@ func TestSyncCommands(t *testing.T) {
 	}
 
 	// Machine B: join with A's key, remap A's Windows paths, pull, search.
-	t.Setenv("AGENTTRAIL_HOME", homeB)
+	t.Setenv("TRAILVAULT_HOME", homeB)
 	code, out, errs = runCmd(t, "sync", "init", "--folder", shared, "--name", "workstation",
 		"--identity", filepath.Join(homeA, "identity.txt"), "--remap", `C:\Users\dev=/home/dev`)
 	if code != 0 || !strings.Contains(out, "using key age1") {
@@ -122,7 +122,7 @@ func TestSyncCommands(t *testing.T) {
 }
 
 func TestSyncInitErrors(t *testing.T) {
-	t.Setenv("AGENTTRAIL_HOME", t.TempDir())
+	t.Setenv("TRAILVAULT_HOME", t.TempDir())
 	tests := []struct {
 		args []string
 		code int
@@ -146,19 +146,19 @@ func TestSyncInitErrors(t *testing.T) {
 
 func TestSyncPassphrase(t *testing.T) {
 	shared := t.TempDir()
-	t.Setenv("AGENTTRAIL_PASSPHRASE", "short")
-	t.Setenv("AGENTTRAIL_HOME", t.TempDir())
+	t.Setenv("TRAILVAULT_PASSPHRASE", "short")
+	t.Setenv("TRAILVAULT_HOME", t.TempDir())
 	if code, _, errs := runCmd(t, "sync", "init", "--folder", shared, "--passphrase"); code != 1 || !strings.Contains(errs, "at least") {
 		t.Fatalf("short passphrase: %d %q", code, errs)
 	}
-	t.Setenv("AGENTTRAIL_PASSPHRASE", "a long enough passphrase")
+	t.Setenv("TRAILVAULT_PASSPHRASE", "a long enough passphrase")
 	if code, out, errs := runCmd(t, "sync", "init", "--folder", shared, "--passphrase"); code != 0 {
 		t.Fatalf("init: %d %s %s", code, out, errs)
 	}
 	if code, out, errs := runCmd(t, "sync", "push", "--claude-dir", fixtures.ClaudeHome(), "--codex-dir", fixtures.CodexHome()); code != 0 || !strings.Contains(out, "pushed 7") {
 		t.Fatalf("push: %d %s %s", code, out, errs)
 	}
-	t.Setenv("AGENTTRAIL_HOME", t.TempDir())
+	t.Setenv("TRAILVAULT_HOME", t.TempDir())
 	if code, _, errs := runCmd(t, "sync", "init", "--folder", shared, "--passphrase"); code != 0 {
 		t.Fatalf("init B: %s", errs)
 	}
@@ -174,20 +174,20 @@ func TestSyncPassphrase(t *testing.T) {
 func TestSyncPullSkipsBadBundle(t *testing.T) {
 	shared := t.TempDir()
 	empty := t.TempDir()
-	t.Setenv("AGENTTRAIL_HOME", t.TempDir())
+	t.Setenv("TRAILVAULT_HOME", t.TempDir())
 	if code, _, errs := runCmd(t, "sync", "init", "--folder", shared, "--name", "a"); code != 0 {
 		t.Fatal(errs)
 	}
-	homeA := os.Getenv("AGENTTRAIL_HOME")
+	homeA := os.Getenv("TRAILVAULT_HOME")
 	if code, _, errs := runCmd(t, "sync", "push", "--claude-dir", fixtures.ClaudeHome(), "--codex-dir", fixtures.CodexHome()); code != 0 {
 		t.Fatal(errs)
 	}
-	junk := filepath.Join(shared, "agenttrail-sync", "v1", "0000000000000000", "00000000000000000001-deadbeef.age")
+	junk := filepath.Join(shared, "trailvault-sync", "v1", "0000000000000000", "00000000000000000001-deadbeef.age")
 	_ = os.MkdirAll(filepath.Dir(junk), 0o700)
 	if err := os.WriteFile(junk, []byte("not an age file"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AGENTTRAIL_HOME", t.TempDir())
+	t.Setenv("TRAILVAULT_HOME", t.TempDir())
 	if code, _, errs := runCmd(t, "sync", "init", "--folder", shared, "--identity", filepath.Join(homeA, "identity.txt")); code != 0 {
 		t.Fatal(errs)
 	}

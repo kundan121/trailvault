@@ -24,9 +24,9 @@ type Backend interface {
 	Write(name string, data []byte) error
 }
 
-// storeDir is the directory agenttrail owns inside the user's folder. The
+// storeDir is the directory trailvault owns inside the user's folder. The
 // version lets a later format live next to this one.
-const storeDir = "agenttrail-sync/v1"
+const storeDir = "trailvault-sync/v1"
 
 var (
 	machineIDRe  = regexp.MustCompile(`^[0-9a-f]{16}$`)

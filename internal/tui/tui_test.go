@@ -12,12 +12,12 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/exp/teatest"
 
-	"github.com/kundan121/agenttrail/internal/fixtures"
-	"github.com/kundan121/agenttrail/internal/index"
-	"github.com/kundan121/agenttrail/internal/model"
-	"github.com/kundan121/agenttrail/internal/sources"
-	"github.com/kundan121/agenttrail/internal/sources/claudecode"
-	"github.com/kundan121/agenttrail/internal/sources/codex"
+	"github.com/kundan121/trailvault/internal/fixtures"
+	"github.com/kundan121/trailvault/internal/index"
+	"github.com/kundan121/trailvault/internal/model"
+	"github.com/kundan121/trailvault/internal/sources"
+	"github.com/kundan121/trailvault/internal/sources/claudecode"
+	"github.com/kundan121/trailvault/internal/sources/codex"
 )
 
 // fixtureBackend indexes the synthetic fixtures into a temp database.
@@ -300,7 +300,7 @@ func TestExportErrorShown(t *testing.T) {
 
 func TestEmptyIndexMessage(t *testing.T) {
 	m := send(New(fake(0), ""), tea.WindowSizeMsg{Width: 100, Height: 20}, resultsMsg{seq: 0})
-	if !strings.Contains(m.View(), "agenttrail index") {
+	if !strings.Contains(m.View(), "trailvault index") {
 		t.Errorf("no hint for an empty index:\n%s", m.View())
 	}
 }

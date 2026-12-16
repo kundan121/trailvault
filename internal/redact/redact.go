@@ -32,7 +32,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/kundan121/agenttrail/internal/model"
+	"github.com/kundan121/trailvault/internal/model"
 )
 
 // Rule is one kind of secret.

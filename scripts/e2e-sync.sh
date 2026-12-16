@@ -1,21 +1,21 @@
 #!/bin/sh
 # Two-machine sync test. Run once per role in separate containers that share
 # /shared (the sync folder) and /keys (to hand the key from A to B).
-#   build: compile /out/agenttrail
+#   build: compile /out/trailvault
 #   a:     "laptop" - fixtures plus a session with a marker word and a fake token; init, push
 #   b:     "workstation" - init with A's key, pull, search, show
 #   check: grep the shared folder for plaintext
 set -e
 role=$1
-bin=/out/agenttrail
+bin=/out/trailvault
 case $role in
 build)
   cd /src
-  go build -o $bin ./cmd/agenttrail
+  go build -o $bin ./cmd/trailvault
   echo "built $($bin version)"
   ;;
 a)
-  export AGENTTRAIL_HOME=/root/.agenttrail CODEX_HOME=/src/testdata/sessions/codex CLAUDE_CONFIG_DIR=/tmp/claude
+  export TRAILVAULT_HOME=/root/.trailvault CODEX_HOME=/src/testdata/sessions/codex CLAUDE_CONFIG_DIR=/tmp/claude
   cp -r /src/testdata/sessions/claude /tmp/claude
   marker="quokkalantern$(head -c4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   token="ghp_$(head -c64 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c36)"
@@ -26,14 +26,14 @@ a)
     > /tmp/claude/projects/-home-dev-billing/e2e00000-0000-4000-8000-000000000001.jsonl
   echo "--- A: sync init"
   $bin sync init --folder /shared --name laptop
-  cp $AGENTTRAIL_HOME/identity.txt /keys/identity.txt
+  cp $TRAILVAULT_HOME/identity.txt /keys/identity.txt
   echo "--- A: sync push"
   $bin sync push
   echo "--- A: sync push again (nothing changed)"
   $bin sync push
   ;;
 b)
-  export AGENTTRAIL_HOME=/root/.agenttrail CODEX_HOME=/tmp/none CLAUDE_CONFIG_DIR=/tmp/none
+  export TRAILVAULT_HOME=/root/.trailvault CODEX_HOME=/tmp/none CLAUDE_CONFIG_DIR=/tmp/none
   marker=$(sed -n 1p /keys/plain.txt); token=$(sed -n 2p /keys/plain.txt)
   echo "--- B: sync init with A's key"
   $bin sync init --folder /shared --name workstation --identity /keys/identity.txt --remap '/home/dev=C:\Users\dev'

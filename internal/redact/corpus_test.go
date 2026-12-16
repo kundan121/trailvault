@@ -244,14 +244,14 @@ func TestNormalCorpus(t *testing.T) {
 // of ordinary text, by default skipped. Point it at real source code with
 // no secrets in it, e.g. the Go standard library inside the Go image:
 //
-//	AGENTTRAIL_FP_DIR=$(go env GOROOT)/src go test -run FalsePositiveRate -v ./internal/redact/
+//	TRAILVAULT_FP_DIR=$(go env GOROOT)/src go test -run FalsePositiveRate -v ./internal/redact/
 //
 // Test files and testdata directories are skipped (they hold test keys on
 // purpose). Every hit on this corpus is counted as a false positive.
 func TestFalsePositiveRate(t *testing.T) {
-	dir := os.Getenv("AGENTTRAIL_FP_DIR")
+	dir := os.Getenv("TRAILVAULT_FP_DIR")
 	if dir == "" {
-		t.Skip("set AGENTTRAIL_FP_DIR to measure")
+		t.Skip("set TRAILVAULT_FP_DIR to measure")
 	}
 	exts := map[string]bool{".go": true, ".md": true, ".txt": true, ".json": true, ".yaml": true, ".yml": true, ".sh": true, ".html": true, ".s": true}
 	var files, lines, size int
@@ -259,7 +259,7 @@ func TestFalsePositiveRate(t *testing.T) {
 	var samples []string
 	sampled := map[string]int{}
 	perRuleSamples := 5
-	if n, err := strconv.Atoi(os.Getenv("AGENTTRAIL_FP_SAMPLES")); err == nil {
+	if n, err := strconv.Atoi(os.Getenv("TRAILVAULT_FP_SAMPLES")); err == nil {
 		perRuleSamples = n
 	}
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {

@@ -11,12 +11,12 @@ Set Padding 16
 Set TypingSpeed 60ms
 
 Hide
-Type "export PATH=$PWD/dist/demo:$PATH AGENTTRAIL_DB=/tmp/demo.db" Enter
-Type "agenttrail index --claude-dir testdata/sessions/claude --codex-dir testdata/sessions/codex >/dev/null" Enter
+Type "export PATH=$PWD/dist/demo:$PATH TRAILVAULT_DB=/tmp/demo.db" Enter
+Type "trailvault index --claude-dir testdata/sessions/claude --codex-dir testdata/sessions/codex >/dev/null" Enter
 Type "clear" Enter
 Show
 
-Type "agenttrail tui --no-index" Sleep 400ms Enter
+Type "trailvault tui --no-index" Sleep 400ms Enter
 Sleep 2s
 
 Type "snapshot path" Sleep 1.5s

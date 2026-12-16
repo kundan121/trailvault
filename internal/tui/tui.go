@@ -15,10 +15,10 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/kundan121/agenttrail/internal/filter"
-	"github.com/kundan121/agenttrail/internal/index"
-	"github.com/kundan121/agenttrail/internal/model"
-	"github.com/kundan121/agenttrail/internal/render"
+	"github.com/kundan121/trailvault/internal/filter"
+	"github.com/kundan121/trailvault/internal/index"
+	"github.com/kundan121/trailvault/internal/model"
+	"github.com/kundan121/trailvault/internal/render"
 )
 
 // Backend is what the TUI needs from the rest of the program.
@@ -463,7 +463,7 @@ func (m Model) listBody(width, height int) string {
 	case m.queryErr != nil && len(m.hits) == 0:
 		lines = append(lines, styles.err.Render(truncate(m.queryErr.Error(), width)))
 	case m.searched && len(m.hits) == 0 && strings.TrimSpace(m.input.Value()) == "":
-		lines = append(lines, "No sessions in the index yet.", styles.dim.Render("Run \"agenttrail index\", or check --claude-dir / --codex-dir."))
+		lines = append(lines, "No sessions in the index yet.", styles.dim.Render("Run \"trailvault index\", or check --claude-dir / --codex-dir."))
 	case m.searched && len(m.hits) == 0:
 		lines = append(lines, styles.dim.Render("No matches."))
 	}

@@ -12,23 +12,23 @@ import (
 
 	"golang.org/x/term"
 
-	tsync "github.com/kundan121/agenttrail/internal/sync"
+	tsync "github.com/kundan121/trailvault/internal/sync"
 )
 
-const syncUsage = `agenttrail sync: copy sessions between your machines, encrypted.
+const syncUsage = `trailvault sync: copy sessions between your machines, encrypted.
 
 Usage:
-  agenttrail sync init --folder DIR [flags]   set up this machine
-  agenttrail sync push                        send new and changed sessions
-  agenttrail sync pull                        fetch other machines' sessions and index them
-  agenttrail sync status                      show the setup and what is in the folder
+  trailvault sync init --folder DIR [flags]   set up this machine
+  trailvault sync push                        send new and changed sessions
+  trailvault sync pull                        fetch other machines' sessions and index them
+  trailvault sync status                      show the setup and what is in the folder
 
 DIR is a folder your machines already share (Syncthing, Dropbox, OneDrive,
 a network share). Sessions are redacted, then encrypted with age before they
 are written there. Each machine only ever adds new files under its own
 directory; nothing in the folder is changed or deleted.
 
-Run "agenttrail sync <command> -h" for a command's flags.
+Run "trailvault sync <command> -h" for a command's flags.
 `
 
 func (a *app) sync(args []string) int {
@@ -49,7 +49,7 @@ func (a *app) sync(args []string) int {
 		_, _ = fmt.Fprint(a.stdout, syncUsage)
 		return 0
 	default:
-		_, _ = fmt.Fprintf(a.stderr, "agenttrail: unknown sync command %q\n\n%s", args[0], syncUsage)
+		_, _ = fmt.Fprintf(a.stderr, "trailvault: unknown sync command %q\n\n%s", args[0], syncUsage)
 		return 2
 	}
 }
@@ -68,12 +68,12 @@ func (r *remapFlags) Set(s string) error {
 }
 
 func (a *app) syncInit(args []string) int {
-	fs := newFlags("sync init", `agenttrail sync init --folder DIR: set up sync on this machine.
+	fs := newFlags("sync init", `trailvault sync init --folder DIR: set up sync on this machine.
 
-The first machine makes a new key (identity.txt in the agenttrail home dir).
+The first machine makes a new key (identity.txt in the trailvault home dir).
 Copy that file to each other machine and pass it with --identity there.
 Or use --passphrase on every machine instead (read from
-$AGENTTRAIL_PASSPHRASE, or asked for).`, a.stderr)
+$TRAILVAULT_PASSPHRASE, or asked for).`, a.stderr)
 	folder := fs.String("folder", "", "shared folder to sync through (required)")
 	name := fs.String("name", "", "a name for this machine, stored only inside the encrypted bundles (default: host name)")
 	identity := fs.String("identity", "", "use the key file from your first machine")
@@ -150,7 +150,7 @@ $AGENTTRAIL_PASSPHRASE, or asked for).`, a.stderr)
 			return a.errorf("%v", err)
 		}
 		newKey = true
-		a.printf("made a new key %s\nin %s\nCopy that file to your other machines and run \"agenttrail sync init --identity <file>\" there.\nKeep it private: anyone with it can read your synced sessions.\n", pub, idPath)
+		a.printf("made a new key %s\nin %s\nCopy that file to your other machines and run \"trailvault sync init --identity <file>\" there.\nKeep it private: anyone with it can read your synced sessions.\n", pub, idPath)
 	}
 	if err := tsync.SaveConfig(home, cfg); err != nil {
 		return a.errorf("%v", err)
@@ -183,14 +183,14 @@ func (a *app) syncSetup() (string, *tsync.Config, *tsync.Key, error) {
 	return home, cfg, key, err
 }
 
-// passphraseKey reads the passphrase from $AGENTTRAIL_PASSPHRASE or the
+// passphraseKey reads the passphrase from $TRAILVAULT_PASSPHRASE or the
 // terminal.
 func (a *app) passphraseKey() (*tsync.Key, error) {
-	pass, ok := os.LookupEnv("AGENTTRAIL_PASSPHRASE")
+	pass, ok := os.LookupEnv("TRAILVAULT_PASSPHRASE")
 	if !ok {
 		fd := int(os.Stdin.Fd())
 		if !term.IsTerminal(fd) {
-			return nil, errors.New("set AGENTTRAIL_PASSPHRASE or run in a terminal to enter the passphrase")
+			return nil, errors.New("set TRAILVAULT_PASSPHRASE or run in a terminal to enter the passphrase")
 		}
 		_, _ = fmt.Fprint(a.stderr, "sync passphrase: ")
 		b, err := term.ReadPassword(fd)
@@ -204,7 +204,7 @@ func (a *app) passphraseKey() (*tsync.Key, error) {
 }
 
 func (a *app) syncPush(args []string) int {
-	fs := newFlags("sync push", "agenttrail sync push: send sessions that are new or changed since the last push.\n\nSecrets are redacted first; the redacted sessions are encrypted before they are written to the folder.", a.stderr)
+	fs := newFlags("sync push", "trailvault sync push: send sessions that are new or changed since the last push.\n\nSecrets are redacted first; the redacted sessions are encrypted before they are written to the folder.", a.stderr)
 	rf := addRootFlags(fs)
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 	if _, err := parseInterspersed(fs, args); err != nil {
@@ -246,7 +246,7 @@ func (a *app) syncPush(args []string) int {
 }
 
 func (a *app) syncPull(args []string) int {
-	fs := newFlags("sync pull", "agenttrail sync pull: fetch sessions other machines pushed, then update the index.", a.stderr)
+	fs := newFlags("sync pull", "trailvault sync pull: fetch sessions other machines pushed, then update the index.", a.stderr)
 	db := dbFlag(fs)
 	rf := addRootFlags(fs)
 	asJSON := fs.Bool("json", false, "print the result as JSON")
@@ -294,16 +294,16 @@ func (a *app) syncPull(args []string) int {
 		a.printf("kept %d newer copies over sessions from bundles that arrived late\n", res.Older)
 	}
 	for _, f := range res.Failed {
-		_, _ = fmt.Fprintf(a.stderr, "agenttrail: skipped bundle %s: %s\n", f.Name, f.Error)
+		_, _ = fmt.Fprintf(a.stderr, "trailvault: skipped bundle %s: %s\n", f.Name, f.Error)
 	}
 	if len(res.Failed) > 0 {
-		_, _ = fmt.Fprintf(a.stderr, "agenttrail: %d bundles could not be read; they will be tried again on the next pull\n", len(res.Failed))
+		_, _ = fmt.Fprintf(a.stderr, "trailvault: %d bundles could not be read; they will be tried again on the next pull\n", len(res.Failed))
 	}
 	return code
 }
 
 func (a *app) syncStatus(args []string) int {
-	fs := newFlags("sync status", "agenttrail sync status: show the sync setup and how many bundles each machine has written.", a.stderr)
+	fs := newFlags("sync status", "trailvault sync status: show the sync setup and how many bundles each machine has written.", a.stderr)
 	if _, err := parseInterspersed(fs, args); err != nil {
 		return usageErr(err)
 	}

@@ -1,4 +1,4 @@
-module github.com/kundan121/agenttrail
+module github.com/kundan121/trailvault
 
 go 1.23.0
 

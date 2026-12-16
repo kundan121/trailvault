@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kundan121/agenttrail/internal/model"
+	"github.com/kundan121/trailvault/internal/model"
 )
 
 func TestExportToDir(t *testing.T) {
@@ -17,10 +17,10 @@ func TestExportToDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if msg != "exported agenttrail-parent-agent-1.md (redacted 1 secrets)" {
+	if msg != "exported trailvault-parent-agent-1.md (redacted 1 secrets)" {
 		t.Errorf("msg %q", msg)
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "agenttrail-parent-agent-1.md"))
+	b, err := os.ReadFile(filepath.Join(dir, "trailvault-parent-agent-1.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,13 +9,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kundan121/agenttrail/internal/filter"
-	"github.com/kundan121/agenttrail/internal/index"
-	"github.com/kundan121/agenttrail/internal/model"
-	"github.com/kundan121/agenttrail/internal/sources/claudecode"
-	"github.com/kundan121/agenttrail/internal/sources/codex"
-	"github.com/kundan121/agenttrail/internal/sources/synced"
-	tsync "github.com/kundan121/agenttrail/internal/sync"
+	"github.com/kundan121/trailvault/internal/filter"
+	"github.com/kundan121/trailvault/internal/index"
+	"github.com/kundan121/trailvault/internal/model"
+	"github.com/kundan121/trailvault/internal/sources/claudecode"
+	"github.com/kundan121/trailvault/internal/sources/codex"
+	"github.com/kundan121/trailvault/internal/sources/synced"
+	tsync "github.com/kundan121/trailvault/internal/sync"
 )
 
 // newFlags makes a flag set that reports errors to stderr instead of
@@ -54,7 +54,7 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 
 // dbFlag registers --db.
 func dbFlag(fs *flag.FlagSet) *string {
-	return fs.String("db", "", "index database path (default: $AGENTTRAIL_DB or the OS cache dir)")
+	return fs.String("db", "", "index database path (default: $TRAILVAULT_DB or the OS cache dir)")
 }
 
 func openIndex(path string) (*index.Index, string, error) {
@@ -109,7 +109,7 @@ func (r rootFlags) agentRoots() ([]index.Root, error) {
 			return nil, err
 		}
 	}
-	// Absolute paths, so the index entries match no matter where agenttrail
+	// Absolute paths, so the index entries match no matter where trailvault
 	// is run from.
 	if claudeDir, err = filepath.Abs(claudeDir); err != nil {
 		return nil, err
