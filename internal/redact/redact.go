@@ -12,6 +12,12 @@
 // only caught for Slack and Discord webhooks, and a password that looks
 // exactly like a shell variable ($NAME) is not caught.
 //
+// More gaps in "name = value" matching: a letters-only value with colons
+// ("api_key: abc:defghijk") reads as an identifier, like group:password:GID
+// lines, and is skipped. A bare number ("pin: 12345678") counts only in
+// quotes or on a .env line. In a quoted value, only the part up to the first
+// punctuation is replaced ("Sup3rS3cret;x9" keeps ";x9").
+//
 // A last-resort high-entropy rule catches long random-looking tokens with
 // no known prefix (32+ characters mixing upper case, lower case and
 // digits). Hex strings, paths, hash-prefixed values and word-like
@@ -88,11 +94,15 @@ func looksRandom(prev, val, next string) bool {
 		}
 	}
 	if next != "" {
-		if c := next[0]; isTokenByte(c) || c == '.' {
+		// A '.' continues the token (a.b.c) only if more token text follows;
+		// "my key is <token>." ends a sentence.
+		if c := next[0]; isTokenByte(c) || c == '.' && len(next) > 1 && isTokenByte(next[1]) {
 			return false
 		}
 	}
-	if hashPrefix.MatchString(prev) {
+	// The pattern is anchored at the end, so only the tail matters. Matching
+	// all of prev made redaction quadratic on large tool output.
+	if hashPrefix.MatchString(prev[max(0, len(prev)-40):]) {
 		return false
 	}
 	// Paths (src/a/b, /usr/lib) and identifiers like FOO__BAR. Base64 has a
@@ -165,6 +175,8 @@ func looksRandom(prev, val, next string) bool {
 	}
 	return entropy(val) >= 3.5
 }
+
+func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
 
 func isTokenByte(c byte) bool {
 	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.IndexByte("+/_-", c) >= 0
@@ -305,9 +317,10 @@ func looksLikeValue(prev, val, next string) bool {
 	}
 	for _, q := range []string{`"`, "'"} {
 		if strings.HasSuffix(prev, q) {
-			// A quoted literal only if the quote closes right after it;
-			// "extended master secret" is a phrase, not a password.
-			return strings.HasPrefix(next, q)
+			// A quoted literal, unless a space follows: "extended master
+			// secret" is a phrase, not a password. Other characters
+			// ("Sup3rS3cret;x9") are part of the secret.
+			return next == "" || !isSpace(next[0])
 		}
 	}
 	if strings.HasPrefix(next, "(") {

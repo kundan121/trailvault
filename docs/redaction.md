@@ -20,7 +20,22 @@ It's pattern based and catches the following.
   `sha512-…`/`h1:…` checksums and word-like identifiers are skipped.
 
 It will miss a secret with no recognisable shape. Treat it as a safety net.
-The package doc lists the known gaps.
+
+## Known gaps
+
+- An unquoted letters-only value reads as code (`cfg.Password`), so
+  `DB_PASSWORD = correcthorsebattery` with spaces, or YAML
+  `client_secret: correcthorsebattery`, is left alone. Only a whole
+  `NAME=value` line counts as a literal.
+- A letters-only value with colons (`api_key: abc:defghijk`) is skipped,
+  like `group:password:GID` lines.
+- A bare number (`pin: 12345678`) counts only in quotes or on a `.env` line.
+- In a quoted value, only the part up to the first punctuation is replaced:
+  `"Sup3rS3cret;x9"` keeps `;x9`.
+- A secret in a URL path is only caught for Slack and Discord webhooks.
+- A password that looks exactly like a shell variable (`$NAME`) is not caught.
+- The fallback skips hex, paths, hash-prefixed values and word-like
+  identifiers, so it misses some real tokens.
 
 ## How it's measured
 
@@ -48,7 +63,7 @@ The package doc lists the known gaps.
 
 ## Results
 
-These are from 15 Dec 2026, Go 1.25 image:
+These are from 15 Dec 2026, Go 1.25 image. I ran them again on 16 Dec after the review fixes and got the same numbers:
 
 | Check | Result |
 |---|---|
