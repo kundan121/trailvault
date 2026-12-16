@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -134,6 +135,8 @@ func TestSyncInitErrors(t *testing.T) {
 		{[]string{"sync", "init", "--folder", filepath.Join(t.TempDir(), "missing")}, 1, "is not a folder"},
 		{[]string{"sync", "init", "--folder", t.TempDir(), "--remap", "nope"}, 2, "FROM=TO"},
 		{[]string{"sync", "init", "--folder", t.TempDir(), "--passphrase", "--identity", "x"}, 1, "not both"},
+		{[]string{"sync", "init", "--folder", t.TempDir(), "--git", "/x.git"}, 1, "not both"},
+		{[]string{"sync", "init", "--git", "-x"}, 1, "bad git.url"},
 		{[]string{"sync", "status"}, 1, "sync init"},
 	}
 	for _, tt := range tests {
@@ -198,5 +201,54 @@ func TestSyncPullSkipsBadBundle(t *testing.T) {
 	}
 	if code, out, _ := runCmd(t, "search", "--db", db, "auth bug"); code != 0 || !strings.Contains(out, "7c1e4b2a") {
 		t.Fatalf("search after partial pull: %d %s", code, out)
+	}
+}
+
+func TestSyncGit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	repo := filepath.Join(t.TempDir(), "vault.git")
+	empty := t.TempDir()
+
+	// init checks the repo can be reached and saves nothing if it can't.
+	t.Setenv("TRAILVAULT_HOME", t.TempDir())
+	if code, _, errs := runCmd(t, "sync", "init", "--git", repo); code != 1 || !strings.Contains(errs, "git fetch") {
+		t.Fatalf("init with a missing repo: %d %q", code, errs)
+	}
+	if code, _, errs := runCmd(t, "sync", "status"); code != 1 || !strings.Contains(errs, "sync init") {
+		t.Fatalf("config saved after a failed init: %d %q", code, errs)
+	}
+
+	if out, err := exec.Command("git", "init", "-q", "--bare", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init --bare: %v %s", err, out)
+	}
+	homeA := filepath.Join(t.TempDir(), "a")
+	t.Setenv("TRAILVAULT_HOME", homeA)
+	code, out, errs := runCmd(t, "sync", "init", "--git", repo, "--name", "laptop")
+	if code != 0 || !strings.Contains(out, "git "+repo+" (branch main)") {
+		t.Fatalf("init A: %d\n%s\n%s", code, out, errs)
+	}
+	code, out, errs = runCmd(t, "sync", "push", "--claude-dir", fixtures.ClaudeHome(), "--codex-dir", fixtures.CodexHome())
+	if code != 0 || !strings.Contains(out, "pushed 7 sessions in 1 bundles") {
+		t.Fatalf("push A: %d\n%s\n%s", code, out, errs)
+	}
+
+	t.Setenv("TRAILVAULT_HOME", filepath.Join(t.TempDir(), "b"))
+	code, out, errs = runCmd(t, "sync", "init", "--git", repo, "--name", "workstation", "--identity", filepath.Join(homeA, "identity.txt"))
+	if code != 0 {
+		t.Fatalf("init B: %d\n%s\n%s", code, out, errs)
+	}
+	db := filepath.Join(t.TempDir(), "b.db")
+	code, out, errs = runCmd(t, "sync", "pull", "--db", db, "--claude-dir", empty, "--codex-dir", empty)
+	if code != 0 || !strings.Contains(out, "pulled 7 sessions from 1 bundles (laptop)") {
+		t.Fatalf("pull B: %d\n%s\n%s", code, out, errs)
+	}
+	if code, out, _ := runCmd(t, "search", "--db", db, "auth bug"); code != 0 || !strings.Contains(out, "7c1e4b2a") {
+		t.Fatalf("search on B: %d %s", code, out)
+	}
+	code, out, _ = runCmd(t, "sync", "status")
+	if code != 0 || !strings.Contains(out, "store    git ") || !strings.Contains(out, "local copy") || !strings.Contains(out, ": 1") {
+		t.Fatalf("status: %d %s", code, out)
 	}
 }
