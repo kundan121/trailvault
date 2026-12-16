@@ -11,5 +11,5 @@ docker run --rm -v "$PWD":/src -w /src -e CGO_ENABLED=0 golang:1.25-bookworm \
 docker run --rm -v "$PWD":/vhs -w /vhs ghcr.io/charmbracelet/vhs docs/demo.tape
 ```
 
-The current GIF was made with VHS v2.0.0. It's a draft; the README will use
-the final one.
+The current GIF was made with VHS v2.0.0 from the `trailvault` binary at the
+v0.1 README change. The README shows it.
