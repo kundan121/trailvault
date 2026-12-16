@@ -35,10 +35,6 @@ checksum:
 
 changelog:
   sort: asc
-  filters:
-    exclude:
-      - "^docs:"
-      - "^test:"
 
 # The Scoop manifest is generated into dist/ and attached to the release.
 # It isn't pushed to a bucket repo; see docs/install.md.
