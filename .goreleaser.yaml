@@ -1,0 +1,60 @@
+# GoReleaser config for trailvault. Check it locally (in Docker) with:
+#   goreleaser release --snapshot --clean
+version: 2
+
+project_name: trailvault
+
+builds:
+  - main: ./cmd/trailvault
+    binary: trailvault
+    env:
+      # modernc.org/sqlite is pure Go, so no C toolchain is needed anywhere.
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - docs/install.md
+      - docs/sync.md
+      - docs/redaction.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+
+# The Scoop manifest is generated into dist/ and attached to the release.
+# It isn't pushed to a bucket repo; see docs/install.md.
+scoops:
+  - name: trailvault
+    skip_upload: true
+    homepage: https://github.com/kundan121/trailvault
+    description: Search, read and sync your coding-agent sessions (Claude Code, Codex) from the terminal.
+    license: MIT
+
+release:
+  github:
+    owner: kundan121
+    name: trailvault
+  # A tag with a suffix (v0.1.0-rc1) is marked as a pre-release.
+  prerelease: auto
+  draft: true
+  extra_files:
+    - glob: ./dist/scoop/trailvault.json
