@@ -1,5 +1,8 @@
 /trailvault
 /trailvault.exe
+# build outputs from before the rename
+/agenttrail
+/agenttrail.exe
 /dist/
 *.test
 *.out

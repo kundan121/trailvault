@@ -112,9 +112,10 @@ an older one. `pull` remembers which bundle each session came from and never
 replaces a copy with one from an older bundle. Bundle order comes from the
 pushing machine's clock. If that clock jumps backwards (NTP fixing a fast
 clock), its next bundle sorts as older and other machines keep the previous
-copy until a later push, once the clock has caught up. Two machines can push at the
-same moment without conflict. Files a sync tool creates on conflict
-(`… (conflicted copy).age`) are ignored.
+copy until a later push, once the clock has caught up.
+
+Two machines can push at the same moment without conflict. Files a sync tool
+creates on conflict (`… (conflicted copy).age`) are ignored.
 
 A bundle that can't be read is skipped, and `pull` imports everything else.
 That covers a machine set up with another key, a file that is still half
