@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -251,5 +252,26 @@ func TestShowAndExport(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(md); strings.Contains(string(data), token) {
 		t.Error("forced export leaked the token")
+	}
+}
+
+func TestResolveVersion(t *testing.T) {
+	mod := func(v string) *debug.BuildInfo { return &debug.BuildInfo{Main: debug.Module{Version: v}} }
+	tests := []struct {
+		ldflag string
+		info   *debug.BuildInfo
+		ok     bool
+		want   string
+	}{
+		{"0.1.0", mod("v9.9.9"), true, "0.1.0"}, // release build: -ldflags wins
+		{"dev", mod("v0.1.0"), true, "0.1.0"},   // go install ...@v0.1.0
+		{"dev", mod("(devel)"), true, "dev"},    // go build in a checkout
+		{"dev", mod(""), true, "dev"},
+		{"dev", nil, false, "dev"},
+	}
+	for _, tt := range tests {
+		if got := resolveVersion(tt.ldflag, tt.info, tt.ok); got != tt.want {
+			t.Errorf("resolveVersion(%q, %v, %v) = %q, want %q", tt.ldflag, tt.info, tt.ok, got, tt.want)
+		}
 	}
 }

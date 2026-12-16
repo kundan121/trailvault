@@ -5,10 +5,26 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
+	"strings"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
+
+// resolveVersion prefers the -ldflags version (release builds), then the
+// module version Go records for `go install ...@vX.Y.Z`, then "dev".
+func resolveVersion(ldflag string, info *debug.BuildInfo, ok bool) string {
+	if ldflag != "dev" && ldflag != "" {
+		return ldflag
+	}
+	if ok && info != nil {
+		if v := info.Main.Version; v != "" && v != "(devel)" {
+			return strings.TrimPrefix(v, "v")
+		}
+	}
+	return "dev"
+}
 
 const usage = `trailvault: search, export and sync coding-agent sessions
 
@@ -59,7 +75,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "sync":
 		return a.sync(args[1:])
 	case "version", "--version", "-v":
-		_, _ = fmt.Fprintf(stdout, "trailvault %s\n", version)
+		info, ok := debug.ReadBuildInfo()
+		_, _ = fmt.Fprintf(stdout, "trailvault %s\n", resolveVersion(version, info, ok))
 		return 0
 	case "help", "--help", "-h":
 		_, _ = fmt.Fprint(stdout, usage)
