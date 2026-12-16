@@ -432,9 +432,9 @@ func TestPullWrongKey(t *testing.T) {
 	if _, err := Push(a.home, a.cfg, newKey(t), a.cfg.Store(), a.roots, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Pull(b.home, b.cfg, newKey(t), b.cfg.Store())
-	if !errors.Is(err, ErrWrongKey) {
-		t.Fatalf("err = %v, want ErrWrongKey", err)
+	pr, err := Pull(b.home, b.cfg, newKey(t), b.cfg.Store())
+	if err != nil || len(pr.Failed) != 1 || !strings.Contains(pr.Failed[0].Error, ErrWrongKey.Error()) {
+		t.Fatalf("pull = %+v, %v; want one failed bundle with the wrong-key error", pr, err)
 	}
 	if len(pulledSessions(t, b.home)) != 0 {
 		t.Fatal("sessions written despite the wrong key")
@@ -455,8 +455,96 @@ func TestPullMachineMismatch(t *testing.T) {
 	if err := NewFolder(folder).Write(name, data); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Pull(b.home, b.cfg, key, b.cfg.Store()); err == nil || !strings.Contains(err.Error(), "claims to be from") {
-		t.Fatalf("err = %v", err)
+	pr, err := Pull(b.home, b.cfg, key, b.cfg.Store())
+	if err != nil || len(pr.Failed) != 1 || !strings.Contains(pr.Failed[0].Error, "says it is from machine 1111111111111111") {
+		t.Fatalf("pull = %+v, %v", pr, err)
+	}
+}
+
+// Syncthing, Dropbox and OneDrive don't keep order: a machine can get a
+// newer bundle first and an older one later. The older one must not
+// replace the newer copy. (From the JAY-311 review probe.)
+func TestPullOutOfOrder(t *testing.T) {
+	folder := t.TempDir()
+	key := newKey(t)
+	a := newMachine(t, folder, "laptop", nil)
+	id := "a1b2c3d4-0000-4000-8000-00000000bbbb"
+	sess := writeSession(t, a.claude, id, "/home/dev/x", "first version prompt")
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	r1, err := Push(a.home, a.cfg, key, a.cfg.Store(), a.roots, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeSession(t, a.claude, id, "/home/dev/x", "first version prompt", "second version prompt")
+	later := time.Now().Add(time.Hour)
+	_ = os.Chtimes(sess, later, later)
+	r2, err := Push(a.home, a.cfg, key, a.cfg.Store(), a.roots, now.Add(time.Minute))
+	if err != nil || len(r2.Bundles) != 1 {
+		t.Fatalf("%+v %v", r2, err)
+	}
+
+	// B's copy of the folder only has the newer bundle so far.
+	bf := t.TempDir()
+	cp := func(name string) {
+		data, err := a.cfg.Store().Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := NewFolder(bf).Write(name, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cp(r2.Bundles[0])
+	b := newMachine(t, bf, "ws", nil)
+	if _, err := Pull(b.home, b.cfg, key, b.cfg.Store()); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(pulledSessions(t, b.home)[id].Messages); n != 2 {
+		t.Fatalf("after newer bundle: %d messages", n)
+	}
+	cp(r1.Bundles[0]) // the older one arrives late
+	pr, err := Pull(b.home, b.cfg, key, b.cfg.Store())
+	if err != nil || pr.Bundles != 1 || pr.Older == 0 {
+		t.Fatalf("late pull: %+v %v", pr, err)
+	}
+	if n := len(pulledSessions(t, b.home)[id].Messages); n != 2 {
+		t.Errorf("after the late older bundle the session has %d messages, want 2", n)
+	}
+	// The older bundle's other sessions (the fixtures) did get imported.
+	if len(pulledSessions(t, b.home)) != 8 {
+		t.Errorf("pulled %d sessions, want 8", len(pulledSessions(t, b.home)))
+	}
+}
+
+// One unreadable bundle must not stop other bundles from importing, now or
+// later, and it is tried again on the next pull. (From the JAY-311 review
+// probe.)
+func TestPullBadBundleDoesNotBlock(t *testing.T) {
+	folder := t.TempDir()
+	key := newKey(t)
+	a := newMachine(t, folder, "laptop", nil)
+	if _, err := Push(a.home, a.cfg, key, a.cfg.Store(), a.roots, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// A bundle from a machine set up with another key, sorting first, and a
+	// truncated one.
+	junk, _ := encodeBundle(&bundle{Format: bundleFormat, MachineID: "0000000000000000"}, newKey(t))
+	bad := "0000000000000000/00000000000000000001-deadbeef.age"
+	if err := NewFolder(folder).Write(bad, junk); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewFolder(folder).Write("0000000000000001/00000000000000000001-deadbeef.age", []byte("age-encryption.org/v1\n-> X25519 trunc")); err != nil {
+		t.Fatal(err)
+	}
+	b := newMachine(t, folder, "ws", nil)
+	pr, err := Pull(b.home, b.cfg, key, b.cfg.Store())
+	if err != nil || pr.Sessions != 7 || pr.Bundles != 1 || len(pr.Failed) != 2 || pr.Failed[0].Name != bad {
+		t.Fatalf("first pull: %+v %v", pr, err)
+	}
+	// Next pull: the good bundle is done, the bad ones are tried again.
+	pr, err = Pull(b.home, b.cfg, key, b.cfg.Store())
+	if err != nil || pr.Bundles != 0 || pr.Skipped != 1 || len(pr.Failed) != 2 {
+		t.Fatalf("second pull: %+v %v", pr, err)
 	}
 }
 

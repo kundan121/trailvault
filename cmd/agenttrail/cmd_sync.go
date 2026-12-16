@@ -273,15 +273,33 @@ func (a *app) syncPull(args []string) int {
 	if _, err := ix.Update(roots); err != nil {
 		return a.errorf("index: %v", err)
 	}
+	// Bundles that couldn't be read are reported after the rest is in, and
+	// make the exit status 1 so cron jobs notice.
+	code := 0
+	if len(res.Failed) > 0 {
+		code = 1
+	}
 	if *asJSON {
-		return a.writeJSON(res)
+		if c := a.writeJSON(res); c != 0 {
+			return c
+		}
+		return code
 	}
 	if res.Bundles == 0 {
 		a.printf("nothing new from other machines\n")
-		return 0
+	} else {
+		a.printf("pulled %d sessions from %d bundles (%s) and updated the index\n", res.Sessions, res.Bundles, strings.Join(res.Machines, ", "))
 	}
-	a.printf("pulled %d sessions from %d bundles (%s) and updated the index\n", res.Sessions, res.Bundles, strings.Join(res.Machines, ", "))
-	return 0
+	if res.Older > 0 {
+		a.printf("kept %d newer copies over sessions from bundles that arrived late\n", res.Older)
+	}
+	for _, f := range res.Failed {
+		_, _ = fmt.Fprintf(a.stderr, "agenttrail: skipped bundle %s: %s\n", f.Name, f.Error)
+	}
+	if len(res.Failed) > 0 {
+		_, _ = fmt.Fprintf(a.stderr, "agenttrail: %d bundles could not be read; they will be tried again on the next pull\n", len(res.Failed))
+	}
+	return code
 }
 
 func (a *app) syncStatus(args []string) int {

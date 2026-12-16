@@ -131,9 +131,14 @@ type pushedFile struct {
 	Hash  string `json:"hash"`
 }
 
-// pullState lists the bundles already imported.
+// pullState lists the bundles already imported, and for each pulled session
+// the bundle its stored copy came from.
 type pullState struct {
 	Bundles map[string]bool `json:"bundles"`
+	// Sessions maps "<machine-id>/<agent>/<file>" to a bundle name. Bundle
+	// names from one machine sort in the order they were written, so a
+	// bundle that arrives late can't replace a newer copy.
+	Sessions map[string]string `json:"sessions"`
 }
 
 func loadJSON(path string, v any) error {
@@ -302,21 +307,42 @@ type PullResult struct {
 	Sessions int      `json:"sessions"`
 	Machines []string `json:"machines"`
 	Skipped  int      `json:"skipped"`
+	// Older counts sessions not written because a newer copy from a later
+	// bundle was already there.
+	Older int `json:"older"`
+	// Failed lists bundles that couldn't be read. They are tried again on
+	// the next pull.
+	Failed []FailedBundle `json:"failed"`
+}
+
+// FailedBundle is a bundle Pull skipped.
+type FailedBundle struct {
+	Name  string `json:"name"`
+	Error string `json:"error"`
 }
 
 // Pull imports bundles from other machines that haven't been imported yet.
 // Each session is written to <home>/synced/<machine-id>/, with paths
-// remapped, where the index picks it up. Later bundles replace earlier
-// copies of the same session from the same machine.
+// remapped, where the index picks it up. A session is only replaced by a
+// copy from a later bundle of the same machine, whatever order the bundles
+// arrive in.
+//
+// A bundle that can't be read (wrong key, truncated, not ours) is skipped,
+// listed in Failed and tried again next time; the rest are still imported.
+// Only errors on this machine's own disk stop a pull.
 func Pull(home string, cfg *Config, key *Key, store Backend) (PullResult, error) {
-	res := PullResult{Machines: []string{}}
-	st := pullState{Bundles: map[string]bool{}}
+	res := PullResult{Machines: []string{}, Failed: []FailedBundle{}}
+	var st pullState
 	if err := loadJSON(pullStatePath(home), &st); err != nil {
 		return res, err
 	}
 	if st.Bundles == nil {
 		st.Bundles = map[string]bool{}
 	}
+	if st.Sessions == nil {
+		st.Sessions = map[string]string{}
+	}
+	save := func(err error) error { return errors.Join(err, saveJSON(pullStatePath(home), st)) }
 	names, err := store.List()
 	if err != nil {
 		return res, err
@@ -332,35 +358,32 @@ func Pull(home string, cfg *Config, key *Key, store Backend) (PullResult, error)
 			res.Skipped++
 			continue
 		}
-		data, err := store.Read(name)
+		b, sessions, err := readBundle(store, key, name, m)
 		if err != nil {
-			return res, errors.Join(err, saveJSON(pullStatePath(home), st))
-		}
-		b, err := decodeBundle(data, key)
-		if err != nil {
-			return res, errors.Join(fmt.Errorf("bundle %s: %w", name, err), saveJSON(pullStatePath(home), st))
-		}
-		if b.MachineID != m {
-			return res, errors.Join(fmt.Errorf("bundle %s claims to be from machine %s", name, b.MachineID), saveJSON(pullStatePath(home), st))
+			res.Failed = append(res.Failed, FailedBundle{Name: name, Error: err.Error()})
+			continue
 		}
 		dir := filepath.Join(SyncedDir(home), m)
-		for _, raw := range b.Sessions {
-			var s model.Session
-			if err := json.Unmarshal(raw, &s); err != nil {
-				return res, errors.Join(fmt.Errorf("bundle %s: %w", name, err), saveJSON(pullStatePath(home), st))
+		for _, s := range sessions {
+			file := synced.FileName(s.Agent, s.ID)
+			skey := m + "/" + filepath.ToSlash(file)
+			if prev := st.Sessions[skey]; prev > name {
+				res.Older++
+				continue
 			}
 			s.CWD = remap.Path(s.CWD)
 			for i, f := range s.Files {
 				s.Files[i] = remap.Path(f)
 			}
 			s.Path = ""
-			out, err := json.Marshal(&s)
+			out, err := json.Marshal(s)
 			if err != nil {
-				return res, err
+				return res, save(err)
 			}
-			if err := writeFileAtomic(filepath.Join(dir, synced.FileName(s.Agent, s.ID)), out); err != nil {
-				return res, errors.Join(err, saveJSON(pullStatePath(home), st))
+			if err := writeFileAtomic(filepath.Join(dir, file), out); err != nil {
+				return res, save(err)
 			}
+			st.Sessions[skey] = name
 			res.Sessions++
 		}
 		st.Bundles[name] = true
@@ -375,7 +398,34 @@ func Pull(home string, cfg *Config, key *Key, store Backend) (PullResult, error)
 		res.Machines = append(res.Machines, m)
 	}
 	sort.Strings(res.Machines)
-	return res, saveJSON(pullStatePath(home), st)
+	return res, save(nil)
+}
+
+// readBundle reads, decrypts and decodes one bundle completely, so a bad
+// one is rejected before any of its sessions are written.
+func readBundle(store Backend, key *Key, name, machine string) (*bundle, []*model.Session, error) {
+	data, err := store.Read(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	b, err := decodeBundle(data, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	// This catches mistakes (a file copied into the wrong directory), not
+	// attacks: anyone with the key can write any id inside a bundle.
+	if b.MachineID != machine {
+		return nil, nil, fmt.Errorf("says it is from machine %s", b.MachineID)
+	}
+	sessions := make([]*model.Session, 0, len(b.Sessions))
+	for i, raw := range b.Sessions {
+		var s model.Session
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, nil, fmt.Errorf("session %d: %w", i, err)
+		}
+		sessions = append(sessions, &s)
+	}
+	return b, sessions, nil
 }
 
 // MachineCount counts bundles per machine id in the store.

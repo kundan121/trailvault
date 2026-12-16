@@ -107,8 +107,20 @@ won't catch everything, so treat the folder as sensitive anyway.
 Each machine writes only to its own `<machine-id>/` directory, and only new
 files. Nothing in the shared folder is ever changed or deleted by agenttrail.
 A session that changes is sent again in a new bundle, and `pull` keeps the
-newest copy. Two machines can push at the same moment without conflict. Files
-a sync tool creates on conflict (`… (conflicted copy).age`) are ignored.
+newest copy. Sync tools don't keep order, so a newer bundle can arrive before
+an older one. `pull` remembers which bundle each session came from and never
+replaces a copy with one from an older bundle. Two machines can push at the
+same moment without conflict. Files a sync tool creates on conflict
+(`… (conflicted copy).age`) are ignored.
+
+A bundle that can't be read is skipped, and `pull` imports everything else.
+That covers a machine set up with another key, a file that is still half
+synced, or junk that happens to have a bundle name. `pull` lists the skipped
+bundles, exits with status 1 and tries them again next time. Each bundle
+also records which machine wrote it, and `pull` checks that against the
+directory it sits in. That check catches mistakes, such as a file copied into
+the wrong place. It doesn't protect against anyone who has the key, because
+they can write any machine id into a bundle.
 
 The folder only grows. If it gets too big, you can remove a machine's old
 bundles by hand. Do that only after every machine has pulled them.

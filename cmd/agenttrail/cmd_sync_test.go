@@ -170,3 +170,33 @@ func TestSyncPassphrase(t *testing.T) {
 		t.Fatalf("pull: %d %s %s", code, out, errs)
 	}
 }
+
+func TestSyncPullSkipsBadBundle(t *testing.T) {
+	shared := t.TempDir()
+	empty := t.TempDir()
+	t.Setenv("AGENTTRAIL_HOME", t.TempDir())
+	if code, _, errs := runCmd(t, "sync", "init", "--folder", shared, "--name", "a"); code != 0 {
+		t.Fatal(errs)
+	}
+	homeA := os.Getenv("AGENTTRAIL_HOME")
+	if code, _, errs := runCmd(t, "sync", "push", "--claude-dir", fixtures.ClaudeHome(), "--codex-dir", fixtures.CodexHome()); code != 0 {
+		t.Fatal(errs)
+	}
+	junk := filepath.Join(shared, "agenttrail-sync", "v1", "0000000000000000", "00000000000000000001-deadbeef.age")
+	_ = os.MkdirAll(filepath.Dir(junk), 0o700)
+	if err := os.WriteFile(junk, []byte("not an age file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENTTRAIL_HOME", t.TempDir())
+	if code, _, errs := runCmd(t, "sync", "init", "--folder", shared, "--identity", filepath.Join(homeA, "identity.txt")); code != 0 {
+		t.Fatal(errs)
+	}
+	db := filepath.Join(t.TempDir(), "x.db")
+	code, out, errs := runCmd(t, "sync", "pull", "--db", db, "--claude-dir", empty, "--codex-dir", empty)
+	if code != 1 || !strings.Contains(out, "pulled 7 sessions") || !strings.Contains(errs, "skipped bundle 0000000000000000/") || !strings.Contains(errs, "tried again") {
+		t.Fatalf("pull: %d\n%s\n%s", code, out, errs)
+	}
+	if code, out, _ := runCmd(t, "search", "--db", db, "auth bug"); code != 0 || !strings.Contains(out, "7c1e4b2a") {
+		t.Fatalf("search after partial pull: %d %s", code, out)
+	}
+}
