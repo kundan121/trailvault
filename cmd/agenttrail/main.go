@@ -21,12 +21,11 @@ Commands:
   show       print a session in the terminal
   export     write a session as Markdown, with secrets redacted
   tui        browse and search sessions interactively
+  sync       copy sessions between your machines, encrypted (init, push, pull, status)
   version    print the version
   help       show this help
 
 Run "agenttrail <command> -h" for a command's flags.
-
-More commands (sync, doctor) are coming.
 `
 
 func main() {
@@ -57,6 +56,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return a.export(args[1:])
 	case "tui":
 		return a.tui(args[1:])
+	case "sync":
+		return a.sync(args[1:])
 	case "version", "--version", "-v":
 		_, _ = fmt.Fprintf(stdout, "agenttrail %s\n", version)
 		return 0

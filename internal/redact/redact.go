@@ -366,7 +366,14 @@ func overlaps(spans []span, start, end int) bool {
 func Session(s *model.Session, rep *Report) *model.Session {
 	c := *s
 	c.Path = String(s.Path, rep)
-	c.Title = String(s.Title, rep)
+	// A title cut from the first prompt can end in a stub of a secret that
+	// is too short for any rule to match ("uses ghp_i6KNP…"). Such a title is
+	// made again below from the redacted prompt instead.
+	first := firstPrompt(s.Messages)
+	derived := first >= 0 && s.Title == model.TitleFrom(s.Messages[first].Text)
+	if !derived {
+		c.Title = String(s.Title, rep)
+	}
 	c.Project = String(s.Project, rep)
 	c.CWD = String(s.CWD, rep)
 	c.GitBranch = String(s.GitBranch, rep)
@@ -392,5 +399,19 @@ func Session(s *model.Session, rep *Report) *model.Session {
 		m.ToolCalls = calls
 		c.Messages[i] = m
 	}
+	if derived {
+		c.Title = model.TitleFrom(c.Messages[first].Text)
+	}
 	return &c
+}
+
+// firstPrompt is the index of the message model.Session.Finish takes the
+// title from, or -1.
+func firstPrompt(msgs []model.Message) int {
+	for i, m := range msgs {
+		if m.Role == model.User && strings.TrimSpace(m.Text) != "" {
+			return i
+		}
+	}
+	return -1
 }

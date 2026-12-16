@@ -165,3 +165,31 @@ func TestSessionCopies(t *testing.T) {
 		t.Error("original was modified")
 	}
 }
+
+// A title cut from the first prompt can stop in the middle of a secret,
+// leaving a stub no rule matches. It must come from the redacted prompt.
+func TestDerivedTitleCutsNoSecret(t *testing.T) {
+	tok := fakes()["github-token"]
+	prompt := "Why does the nightly billing job retry forever? The deploy uses " + tok + " to pull"
+	s := &model.Session{Messages: []model.Message{{Role: model.User, Text: prompt}}}
+	s.Finish()
+	if !strings.Contains(s.Title, tok[:6]) || strings.Contains(s.Title, tok) {
+		t.Fatalf("test setup: want the title to hold a stub of the token, got %q", s.Title)
+	}
+	var r Report
+	c := Session(s, &r)
+	if strings.Contains(c.Title, tok[:6]) {
+		t.Errorf("title still holds part of the token: %q", c.Title)
+	}
+	if !strings.HasPrefix(c.Title, "Why does the nightly billing job") {
+		t.Errorf("title = %q", c.Title)
+	}
+	if r.Total() != 1 {
+		t.Errorf("counted %d redactions, want 1", r.Total())
+	}
+	// A title the agent stored itself is redacted as text.
+	s2 := &model.Session{Title: "deploy with " + tok, Messages: s.Messages}
+	if c := Session(s2, nil); strings.Contains(c.Title, tok) {
+		t.Errorf("stored title not redacted: %q", c.Title)
+	}
+}

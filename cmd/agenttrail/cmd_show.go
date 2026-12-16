@@ -15,6 +15,7 @@ import (
 	"github.com/kundan121/agenttrail/internal/sources"
 	"github.com/kundan121/agenttrail/internal/sources/claudecode"
 	"github.com/kundan121/agenttrail/internal/sources/codex"
+	"github.com/kundan121/agenttrail/internal/sources/synced"
 )
 
 var sourceFor = map[model.Agent]sources.Source{
@@ -56,6 +57,9 @@ func loadSession(dbPath, ref string) (*model.Session, error) {
 // parseHit reads the session file behind an index hit.
 func parseHit(h index.Hit) (*model.Session, error) {
 	src, ok := sourceFor[h.Agent]
+	if synced.Owns(h.Path) {
+		src, ok = synced.Source{}, true
+	}
 	if !ok {
 		return nil, fmt.Errorf("no reader for agent %q", h.Agent)
 	}

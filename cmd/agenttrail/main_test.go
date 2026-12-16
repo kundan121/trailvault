@@ -220,8 +220,9 @@ func TestShowAndExport(t *testing.T) {
 	if code != 0 || strings.Contains(out, token) || !strings.Contains(out, "[REDACTED:github-token]") {
 		t.Fatalf("export did not redact: %d\n%s", code, out)
 	}
-	// Twice: in the prompt and in the title made from it.
-	if !strings.Contains(errs, "redacted 2 secrets (github-token 2)") {
+	// Once: the title made from the prompt is made again from the redacted
+	// prompt, so the same token isn't counted twice.
+	if !strings.Contains(errs, "redacted 1 secrets (github-token 1)") {
 		t.Errorf("no redaction report: %q", errs)
 	}
 	code, out, errs = runCmd(t, "export", "--db", db, "--no-redact", "5ec7e700")
@@ -229,7 +230,7 @@ func TestShowAndExport(t *testing.T) {
 		t.Errorf("--no-redact: %d %q", code, errs)
 	}
 	code, out, errs = runCmd(t, "show", "--db", db, "--redact", "5ec7e700")
-	if code != 0 || strings.Contains(out, token) || !strings.Contains(errs, "redacted 2 secrets") {
+	if code != 0 || strings.Contains(out, token) || !strings.Contains(errs, "redacted 1 secrets") {
 		t.Errorf("show --redact: %d %q", code, errs)
 	}
 
