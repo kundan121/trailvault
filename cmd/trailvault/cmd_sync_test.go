@@ -137,6 +137,7 @@ func TestSyncInitErrors(t *testing.T) {
 		{[]string{"sync", "init", "--folder", t.TempDir(), "--passphrase", "--identity", "x"}, 1, "not both"},
 		{[]string{"sync", "init", "--folder", t.TempDir(), "--git", "/x.git"}, 1, "not both"},
 		{[]string{"sync", "init", "--git", "-x"}, 1, "bad git.url"},
+		{[]string{"sync", "init", "--git", "/x.git", "--branch", "foo.lock"}, 1, "bad git.branch"},
 		{[]string{"sync", "status"}, 1, "sync init"},
 	}
 	for _, tt := range tests {
@@ -236,7 +237,7 @@ func TestSyncGit(t *testing.T) {
 
 	t.Setenv("TRAILVAULT_HOME", filepath.Join(t.TempDir(), "b"))
 	code, out, errs = runCmd(t, "sync", "init", "--git", repo, "--name", "workstation", "--identity", filepath.Join(homeA, "identity.txt"))
-	if code != 0 {
+	if code != 0 || strings.Contains(errs, "no branch") {
 		t.Fatalf("init B: %d\n%s\n%s", code, out, errs)
 	}
 	db := filepath.Join(t.TempDir(), "b.db")
@@ -250,5 +251,12 @@ func TestSyncGit(t *testing.T) {
 	code, out, _ = runCmd(t, "sync", "status")
 	if code != 0 || !strings.Contains(out, "store    git ") || !strings.Contains(out, "local copy") || !strings.Contains(out, ": 1") {
 		t.Fatalf("status: %d %s", code, out)
+	}
+
+	// A mistyped --branch still sets up, but says the branch isn't there.
+	t.Setenv("TRAILVAULT_HOME", filepath.Join(t.TempDir(), "c"))
+	code, _, errs = runCmd(t, "sync", "init", "--git", repo, "--branch", "master", "--identity", filepath.Join(homeA, "identity.txt"))
+	if code != 0 || !strings.Contains(errs, `no branch "master", only main`) || !strings.Contains(errs, "sync.json") {
+		t.Fatalf("init with the wrong branch: %d %q", code, errs)
 	}
 }

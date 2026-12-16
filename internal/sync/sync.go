@@ -107,7 +107,7 @@ func (c *Config) Validate() error {
 		if strings.HasPrefix(c.Git.URL, "-") {
 			return fmt.Errorf("bad git.url %q", c.Git.URL)
 		}
-		if c.Git.Branch != "" && (!gitBranchRe.MatchString(c.Git.Branch) || strings.Contains(c.Git.Branch, "..")) {
+		if c.Git.Branch != "" && !ValidBranch(c.Git.Branch) {
 			return fmt.Errorf("bad git.branch %q", c.Git.Branch)
 		}
 	default:
