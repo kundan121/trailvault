@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/kundan121/trailvault/internal/index"
@@ -27,12 +28,21 @@ const (
 
 // Config is what "sync init" sets up. It lives in <home>/sync.json.
 type Config struct {
-	Backend     string  `json:"backend"`
-	Folder      string  `json:"folder"`
-	MachineID   string  `json:"machine_id"`
-	MachineName string  `json:"machine_name"`
-	Key         string  `json:"key"`
-	Remap       []Remap `json:"remap,omitempty"`
+	Backend string `json:"backend"`
+	// Folder is the shared folder, for the "folder" backend.
+	Folder string `json:"folder,omitempty"`
+	// Git is the repository, for the "git" backend.
+	Git         *GitConfig `json:"git,omitempty"`
+	MachineID   string     `json:"machine_id"`
+	MachineName string     `json:"machine_name"`
+	Key         string     `json:"key"`
+	Remap       []Remap    `json:"remap,omitempty"`
+}
+
+// GitConfig says where the git backend pushes to.
+type GitConfig struct {
+	URL    string `json:"url"`
+	Branch string `json:"branch"`
 }
 
 // Home is trailvault's own directory: $TRAILVAULT_HOME, or "trailvault" in
@@ -77,18 +87,31 @@ func LoadConfig(home string) (*Config, error) {
 	if err := json.Unmarshal(data, &c); err != nil {
 		return nil, fmt.Errorf("%s: %w", ConfigPath(home), err)
 	}
-	if err := c.validate(); err != nil {
+	if err := c.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", ConfigPath(home), err)
 	}
 	return &c, nil
 }
 
-func (c *Config) validate() error {
-	if c.Backend != "folder" {
-		return fmt.Errorf("unknown backend %q (only \"folder\" for now)", c.Backend)
-	}
-	if c.Folder == "" {
-		return errors.New("folder is empty")
+// Validate checks the config is complete and usable.
+func (c *Config) Validate() error {
+	switch c.Backend {
+	case "folder":
+		if c.Folder == "" {
+			return errors.New("folder is empty")
+		}
+	case "git":
+		if c.Git == nil || c.Git.URL == "" {
+			return errors.New("git.url is empty")
+		}
+		if strings.HasPrefix(c.Git.URL, "-") {
+			return fmt.Errorf("bad git.url %q", c.Git.URL)
+		}
+		if c.Git.Branch != "" && (!gitBranchRe.MatchString(c.Git.Branch) || strings.Contains(c.Git.Branch, "..")) {
+			return fmt.Errorf("bad git.branch %q", c.Git.Branch)
+		}
+	default:
+		return fmt.Errorf("unknown backend %q (want \"folder\" or \"git\")", c.Backend)
 	}
 	if !machineIDRe.MatchString(c.MachineID) {
 		return fmt.Errorf("bad machine_id %q", c.MachineID)
@@ -106,7 +129,7 @@ func (c *Config) validate() error {
 
 // SaveConfig writes <home>/sync.json, creating home if needed.
 func SaveConfig(home string, c *Config) error {
-	if err := c.validate(); err != nil {
+	if err := c.Validate(); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(c, "", "  ")
@@ -116,8 +139,29 @@ func SaveConfig(home string, c *Config) error {
 	return writeFileAtomic(ConfigPath(home), append(data, '\n'))
 }
 
-// Store returns the backend the config points at.
-func (c *Config) Store() Backend { return NewFolder(c.Folder) }
+// GitStoreDir is the git backend's working copy inside home.
+func GitStoreDir(home string) string { return filepath.Join(home, "git-store") }
+
+// Store returns the backend the config points at. home is trailvault's home
+// directory, where the git backend keeps its working copy.
+func (c *Config) Store(home string) Backend {
+	if c.Backend == "git" {
+		return NewGit(c.Git.URL, c.Git.Branch, GitStoreDir(home))
+	}
+	return NewFolder(c.Folder)
+}
+
+// Where describes the store for people: the folder, or the repo and branch.
+func (c *Config) Where() string {
+	if c.Backend == "git" {
+		b := c.Git.Branch
+		if b == "" {
+			b = DefaultGitBranch
+		}
+		return fmt.Sprintf("git %s (branch %s)", SafeURL(c.Git.URL), b)
+	}
+	return "folder " + c.Folder
+}
 
 // pushState remembers what has been pushed, per local session file, so an
 // unchanged file isn't parsed or sent again.
@@ -289,7 +333,16 @@ func Push(home string, cfg *Config, key *Key, store Backend, roots []index.Root,
 		}
 		start = end
 	}
-	return res, saveJSON(pushStatePath(home), st)
+	if err := saveJSON(pushStatePath(home), st); err != nil {
+		return res, err
+	}
+	if r, ok := store.(Remote); ok {
+		// Also sends bundles a previous push wrote but couldn't send.
+		if err := r.Publish(); err != nil {
+			return res, fmt.Errorf("send: %w (the new bundles are kept locally and sent on the next push)", err)
+		}
+	}
+	return res, nil
 }
 
 // sessionJSON is the redacted session as it goes into a bundle. The local
@@ -343,6 +396,11 @@ func Pull(home string, cfg *Config, key *Key, store Backend) (PullResult, error)
 		st.Sessions = map[string]string{}
 	}
 	save := func(err error) error { return errors.Join(err, saveJSON(pullStatePath(home), st)) }
+	if r, ok := store.(Remote); ok {
+		if err := r.Fetch(); err != nil {
+			return res, fmt.Errorf("fetch: %w", err)
+		}
+	}
 	names, err := store.List()
 	if err != nil {
 		return res, err

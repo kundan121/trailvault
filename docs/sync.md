@@ -1,11 +1,16 @@
 # Sync
 
-`trailvault sync` copies your sessions between machines through a folder they
-already share: Syncthing, Dropbox, OneDrive, iCloud Drive, a network share.
-trailvault doesn't run a server and doesn't talk to the network itself. Getting
-the folder from one machine to the other is the sync tool's job.
+`trailvault sync` copies your sessions between machines through storage you
+already have. There are two backends:
 
-A git backend is next. S3 may come later.
+- **folder**: a folder your machines already share (Syncthing, Dropbox,
+  OneDrive, iCloud Drive, a network share). trailvault doesn't talk to the
+  network at all here. Getting the folder from one machine to the other is the
+  sync tool's job.
+- **git**: a private git repo (GitHub, GitLab, your own server). trailvault
+  runs your `git`, so your SSH keys and credential helpers apply as usual.
+
+trailvault doesn't run a server. S3 may come later.
 
 ## Setup
 
@@ -31,6 +36,22 @@ their sessions show up in `search`, `show`, `export` and `tui`.
 
 Run `push` and `pull` whenever you like, by hand or from cron or Task
 Scheduler. Both are safe to run at any time and on several machines at once.
+
+### Through a git repo
+
+Make an empty private repo first, then use `--git` instead of `--folder`:
+
+```
+trailvault sync init --git git@github.com:me/my-sessions.git
+trailvault sync init --git git@github.com:me/my-sessions.git --identity /path/to/identity.txt   # other machines
+```
+
+`--branch` picks the branch (default `main`). Any URL `git clone` takes works,
+including a path to a bare repo on a mounted drive. `init` fetches once to
+check the repo can be reached and saves nothing if it can't. Don't put a
+token in the URL: use SSH or a credential helper. (If you do, trailvault hides
+it when it prints the URL, but it still ends up in `sync.json` and the working
+copy's git config.) `git` has to be on your PATH.
 
 ### Passphrase instead of a key file
 
@@ -67,13 +88,14 @@ into a fresh `synced` directory (see "Starting over" below).
 
 | file | what |
 |---|---|
-| `sync.json` | the folder, this machine's random id and name, key type, remap rules |
+| `sync.json` | the folder or git repo and branch, this machine's random id and name, key type, remap rules |
 | `identity.txt` | the age key (mode 0600). Anyone with it can read your synced sessions. |
 | `push-state.json` | size, mtime and a hash for each session file already pushed |
 | `synced/<machine-id>/…` | sessions pulled from other machines, as JSON (already redacted by the machine that pushed them) |
 | `synced/pulled.json` | which bundles have been imported |
+| `git-store/` | git backend only: the working copy of your repo |
 
-**In the shared folder**, under `trailvault-sync/v1/`:
+**In the shared folder or repo**, under `trailvault-sync/v1/`:
 
 ```
 trailvault-sync/v1/<machine-id>/<timestamp>-<random>.age
@@ -84,7 +106,9 @@ new or changed at that push, encrypted with [age](https://age-encryption.org).
 The machine id is 16 random hex characters chosen at `init`. The machine's
 name only appears inside the encrypted bundles. What someone with the folder
 but without your key can see: how many machines you have, when each one
-pushed, and roughly how much.
+pushed, and roughly how much. In a git repo the commits show the same: every
+commit is by `trailvault <trailvault@localhost>` with the message
+`trailvault: add bundles`, so your name, email and host name aren't in them.
 
 ## How a push works
 
@@ -97,6 +121,16 @@ pushed, and roughly how much.
 4. Compress, encrypt and write a new bundle, about 16 MB of session JSON at
    most per bundle. The bundle goes to a temp file first and is renamed into
    place, so a sync tool never copies half a bundle.
+5. git backend only: commit the new bundles in the working copy and push. If
+   another machine pushed first, rebase onto its commits and push again (up
+   to 5 times). Machines only add files in their own directory, so the rebase
+   can't conflict. If the push fails (offline, auth), the bundles stay
+   committed locally, `push` says so and exits 1, and the next `push` sends
+   them, even if nothing new has changed.
+
+`pull` on the git backend fetches and rebases first, then reads the working
+copy. `status` only reads the working copy, so its counts are as of the last
+push or pull.
 
 Redaction happens before encryption. Even if the key leaks, the secrets the
 redactor catches were never in the folder. Redaction is pattern-based and
@@ -115,7 +149,9 @@ clock), its next bundle sorts as older and other machines keep the previous
 copy until a later push, once the clock has caught up.
 
 Two machines can push at the same moment without conflict. Files a sync tool
-creates on conflict (`… (conflicted copy).age`) are ignored.
+creates on conflict (`… (conflicted copy).age`) are ignored. With git,
+trailvault never force-pushes and never rewrites a commit that is already on
+the remote; only this machine's unpushed commits get rebased.
 
 A bundle that can't be read is skipped, and `pull` imports everything else.
 That covers a machine set up with another key, a file that is still half
@@ -143,8 +179,15 @@ bundles by hand. Do that only after every machine has pulled them.
   push/pull between two simulated machines. Those tests also check that only
   new bundles are written, that old bundles stay byte-for-byte the same, that
   the fake token is redacted, and that no plaintext is in the folder.
-- `cmd/trailvault`: `sync init/push/pull/status` end to end, and search and
-  show on pulled sessions.
+- `internal/sync` git backend, against a local bare repo: push/pull both
+  ways, no plaintext in a fresh checkout, commit author and message are the
+  fixed ones, a push with nothing new makes no commit, two machines pushing
+  without pulling first (the second is rebased and sent, the first machine's
+  commit stays an ancestor), and a push to an unreachable repo keeping its
+  bundle and sending it on the next push.
+- `cmd/trailvault`: `sync init/push/pull/status` end to end with both
+  backends, `init --git` refusing an unreachable repo, and search and show on
+  pulled sessions.
 - Two Docker containers sharing a folder, with
   [scripts/e2e-sync.sh](../scripts/e2e-sync.sh). `laptop` pushes the fixtures
   plus a session holding a marker word and a fake token. `workstation` pulls,
@@ -160,6 +203,11 @@ bundles by hand. Do that only after every machine has pulled them.
   run -v "$SHARED:/shared:ro" golang:1.23 sh /scripts/e2e-sync.sh check
   ```
 
+  Add `-e SYNC_BACKEND=git` to each `run` to do the same through a bare repo
+  in the shared directory. The check then greps a `git archive` of the repo
+  and the full commit log.
+
 Not tested yet: real Syncthing, Dropbox or OneDrive in between (the tests use
-a plain shared directory), and Windows or macOS by hand (CI runs the unit
-tests there).
+a plain shared directory), a hosted git server such as GitHub over SSH or
+HTTPS (the tests use local bare repos), and Windows or macOS by hand (CI runs
+the unit tests there, git ones included).

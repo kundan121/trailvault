@@ -18,15 +18,18 @@ import (
 const syncUsage = `trailvault sync: copy sessions between your machines, encrypted.
 
 Usage:
-  trailvault sync init --folder DIR [flags]   set up this machine
+  trailvault sync init --folder DIR [flags]   set up this machine with a shared folder
+  trailvault sync init --git URL [flags]      or with a private git repo
   trailvault sync push                        send new and changed sessions
   trailvault sync pull                        fetch other machines' sessions and index them
   trailvault sync status                      show the setup and what is in the folder
 
 DIR is a folder your machines already share (Syncthing, Dropbox, OneDrive,
-a network share). Sessions are redacted, then encrypted with age before they
-are written there. Each machine only ever adds new files under its own
-directory; nothing in the folder is changed or deleted.
+a network share). URL is a git repo only you can read, in any form "git clone"
+takes; trailvault runs git, so your SSH keys and credential helpers apply.
+Sessions are redacted, then encrypted with age before they leave this machine.
+Each machine only ever adds new files under its own directory; nothing is
+changed or deleted, and trailvault never force-pushes.
 
 Run "trailvault sync <command> -h" for a command's flags.
 `
@@ -68,13 +71,15 @@ func (r *remapFlags) Set(s string) error {
 }
 
 func (a *app) syncInit(args []string) int {
-	fs := newFlags("sync init", `trailvault sync init --folder DIR: set up sync on this machine.
+	fs := newFlags("sync init", `trailvault sync init --folder DIR | --git URL: set up sync on this machine.
 
 The first machine makes a new key (identity.txt in the trailvault home dir).
 Copy that file to each other machine and pass it with --identity there.
 Or use --passphrase on every machine instead (read from
 $TRAILVAULT_PASSPHRASE, or asked for).`, a.stderr)
-	folder := fs.String("folder", "", "shared folder to sync through (required)")
+	folder := fs.String("folder", "", "shared folder to sync through")
+	gitURL := fs.String("git", "", "git repo to sync through (keep it private)")
+	branch := fs.String("branch", tsync.DefaultGitBranch, "branch to use with --git")
 	name := fs.String("name", "", "a name for this machine, stored only inside the encrypted bundles (default: host name)")
 	identity := fs.String("identity", "", "use the key file from your first machine")
 	pass := fs.Bool("passphrase", false, "use a passphrase instead of a key file")
@@ -83,7 +88,10 @@ $TRAILVAULT_PASSPHRASE, or asked for).`, a.stderr)
 	if _, err := parseInterspersed(fs, args); err != nil {
 		return usageErr(err)
 	}
-	if *folder == "" {
+	if (*folder == "") == (*gitURL == "") {
+		if *folder != "" {
+			return a.errorf("use either --folder or --git, not both")
+		}
 		fs.Usage()
 		return 2
 	}
@@ -99,13 +107,6 @@ $TRAILVAULT_PASSPHRASE, or asked for).`, a.stderr)
 	} else if !errors.Is(err, tsync.ErrNotConfigured) {
 		return a.errorf("%v", err)
 	}
-	dir, err := filepath.Abs(*folder)
-	if err != nil {
-		return a.errorf("%v", err)
-	}
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		return a.errorf("%s is not a folder", dir)
-	}
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return a.errorf("%v", err)
 	}
@@ -116,7 +117,30 @@ $TRAILVAULT_PASSPHRASE, or asked for).`, a.stderr)
 	if *name == "" {
 		*name, _ = os.Hostname()
 	}
-	cfg := &tsync.Config{Backend: "folder", Folder: dir, MachineID: id, MachineName: *name, Key: tsync.KeyIdentity, Remap: remaps}
+	cfg := &tsync.Config{Backend: "folder", MachineID: id, MachineName: *name, Key: tsync.KeyIdentity, Remap: remaps}
+	if *gitURL != "" {
+		cfg.Backend = "git"
+		cfg.Git = &tsync.GitConfig{URL: *gitURL, Branch: *branch}
+	} else {
+		dir, err := filepath.Abs(*folder)
+		if err != nil {
+			return a.errorf("%v", err)
+		}
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+			return a.errorf("%s is not a folder", dir)
+		}
+		cfg.Folder = dir
+	}
+	if err := cfg.Validate(); err != nil {
+		return a.errorf("%v", err)
+	}
+	store := cfg.Store(home)
+	if r, ok := store.(tsync.Remote); ok {
+		// Check the repo can be reached before anything is saved.
+		if err := r.Fetch(); err != nil {
+			return a.errorf("%v", err)
+		}
+	}
 
 	idPath := tsync.IdentityPath(home)
 	newKey := false
@@ -155,10 +179,10 @@ $TRAILVAULT_PASSPHRASE, or asked for).`, a.stderr)
 	if err := tsync.SaveConfig(home, cfg); err != nil {
 		return a.errorf("%v", err)
 	}
-	a.printf("sync set up: machine %s (%s), folder %s\n", cfg.MachineName, cfg.MachineID, dir)
+	a.printf("sync set up: machine %s (%s), %s\n", cfg.MachineName, cfg.MachineID, cfg.Where())
 	if newKey {
-		if names, err := cfg.Store().List(); err == nil && len(names) > 0 {
-			_, _ = fmt.Fprintf(a.stderr, "warning: the folder already has bundles from other machines. A new key can't read them;\nif they were made with another key, copy that identity.txt here instead.\n")
+		if names, err := store.List(); err == nil && len(names) > 0 {
+			_, _ = fmt.Fprintf(a.stderr, "warning: the store already has bundles from other machines. A new key can't read them;\nif they were made with another key, copy that identity.txt here instead.\n")
 		}
 	}
 	return 0
@@ -204,7 +228,7 @@ func (a *app) passphraseKey() (*tsync.Key, error) {
 }
 
 func (a *app) syncPush(args []string) int {
-	fs := newFlags("sync push", "trailvault sync push: send sessions that are new or changed since the last push.\n\nSecrets are redacted first; the redacted sessions are encrypted before they are written to the folder.", a.stderr)
+	fs := newFlags("sync push", "trailvault sync push: send sessions that are new or changed since the last push.\n\nSecrets are redacted first; the redacted sessions are encrypted before they are written to the folder or repo.", a.stderr)
 	rf := addRootFlags(fs)
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 	if _, err := parseInterspersed(fs, args); err != nil {
@@ -218,7 +242,7 @@ func (a *app) syncPush(args []string) int {
 	if err != nil {
 		return a.errorf("%v", err)
 	}
-	res, err := tsync.Push(home, cfg, key, cfg.Store(), roots, time.Now())
+	res, err := tsync.Push(home, cfg, key, cfg.Store(home), roots, time.Now())
 	if err != nil {
 		return a.errorf("push: %v", err)
 	}
@@ -257,7 +281,7 @@ func (a *app) syncPull(args []string) int {
 	if err != nil {
 		return a.errorf("%v", err)
 	}
-	res, err := tsync.Pull(home, cfg, key, cfg.Store())
+	res, err := tsync.Pull(home, cfg, key, cfg.Store(home))
 	if err != nil {
 		return a.errorf("pull: %v", err)
 	}
@@ -315,13 +339,17 @@ func (a *app) syncStatus(args []string) int {
 	if err != nil {
 		return a.errorf("%v", err)
 	}
-	a.printf("machine  %s (%s)\nfolder   %s\nkey      %s\n", cfg.MachineName, cfg.MachineID, cfg.Folder, cfg.Key)
+	a.printf("machine  %s (%s)\nstore    %s\nkey      %s\n", cfg.MachineName, cfg.MachineID, cfg.Where(), cfg.Key)
 	for _, r := range cfg.Remap {
 		a.printf("remap    %s -> %s\n", r.From, r.To)
 	}
-	counts, err := tsync.MachineCount(cfg.Store())
+	store := cfg.Store(home)
+	counts, err := tsync.MachineCount(store)
 	if err != nil {
 		return a.errorf("%v", err)
+	}
+	if _, ok := store.(tsync.Remote); ok {
+		a.printf("(bundle counts are from the local copy, as of the last push or pull)\n")
 	}
 	ids := make([]string, 0, len(counts))
 	for id := range counts {

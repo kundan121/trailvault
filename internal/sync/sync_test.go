@@ -306,7 +306,7 @@ func TestPushPull(t *testing.T) {
 		"the CI uses token "+token+" for the registry")
 
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
-	res, err := Push(a.home, a.cfg, key, a.cfg.Store(), a.roots, now)
+	res, err := Push(a.home, a.cfg, key, a.cfg.Store(a.home), a.roots, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +336,7 @@ func TestPushPull(t *testing.T) {
 	}
 
 	// Pull on B.
-	pr, err := Pull(b.home, b.cfg, key, b.cfg.Store())
+	pr, err := Pull(b.home, b.cfg, key, b.cfg.Store(b.home))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,12 +365,12 @@ func TestPushPull(t *testing.T) {
 	}
 
 	// A doesn't import its own bundles.
-	if pr, err := Pull(a.home, a.cfg, key, a.cfg.Store()); err != nil || pr.Bundles != 0 {
+	if pr, err := Pull(a.home, a.cfg, key, a.cfg.Store(a.home)); err != nil || pr.Bundles != 0 {
 		t.Fatalf("A pulled its own bundles: %+v %v", pr, err)
 	}
 
 	// Push again with no changes: nothing new is written.
-	res, err = Push(a.home, a.cfg, key, a.cfg.Store(), a.roots, now.Add(time.Minute))
+	res, err = Push(a.home, a.cfg, key, a.cfg.Store(a.home), a.roots, now.Add(time.Minute))
 	if err != nil || res.Sent != 0 || len(res.Bundles) != 0 || res.Unchanged != 8 {
 		t.Fatalf("second push: %+v %v", res, err)
 	}
@@ -378,7 +378,7 @@ func TestPushPull(t *testing.T) {
 	// Touching a file without changing it sends nothing either.
 	later := time.Now().Add(time.Hour)
 	_ = os.Chtimes(sess, later, later)
-	res, err = Push(a.home, a.cfg, key, a.cfg.Store(), a.roots, now.Add(2*time.Minute))
+	res, err = Push(a.home, a.cfg, key, a.cfg.Store(a.home), a.roots, now.Add(2*time.Minute))
 	if err != nil || res.Sent != 0 || len(res.Bundles) != 0 {
 		t.Fatalf("push after touch: %+v %v", res, err)
 	}
@@ -388,7 +388,7 @@ func TestPushPull(t *testing.T) {
 		"Look into the "+marker+" failure in the payment worker",
 		"the CI uses token "+token+" for the registry",
 		"also check the retry budget")
-	res, err = Push(a.home, a.cfg, key, a.cfg.Store(), a.roots, now.Add(3*time.Minute))
+	res, err = Push(a.home, a.cfg, key, a.cfg.Store(a.home), a.roots, now.Add(3*time.Minute))
 	if err != nil || res.Sent != 1 || len(res.Bundles) != 1 {
 		t.Fatalf("push after change: %+v %v", res, err)
 	}
@@ -403,7 +403,7 @@ func TestPushPull(t *testing.T) {
 	}
 
 	// B picks up only the new bundle and gets the new version.
-	pr, err = Pull(b.home, b.cfg, key, b.cfg.Store())
+	pr, err = Pull(b.home, b.cfg, key, b.cfg.Store(b.home))
 	if err != nil || pr.Bundles != 1 || pr.Sessions != 1 || pr.Skipped != 1 {
 		t.Fatalf("second pull: %+v %v", pr, err)
 	}
@@ -413,14 +413,14 @@ func TestPushPull(t *testing.T) {
 
 	// B pushes too; A then sees B's sessions and B's bundles sit in B's own
 	// directory.
-	if _, err := Push(b.home, b.cfg, key, b.cfg.Store(), b.roots, now.Add(4*time.Minute)); err != nil {
+	if _, err := Push(b.home, b.cfg, key, b.cfg.Store(b.home), b.roots, now.Add(4*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	counts, err := MachineCount(a.cfg.Store())
+	counts, err := MachineCount(a.cfg.Store(a.home))
 	if err != nil || counts[a.cfg.MachineID] != 2 || counts[b.cfg.MachineID] != 1 {
 		t.Fatalf("bundle counts: %v %v", counts, err)
 	}
-	if pr, err := Pull(a.home, a.cfg, key, a.cfg.Store()); err != nil || pr.Bundles != 1 || pr.Machines[0] != "workstation" {
+	if pr, err := Pull(a.home, a.cfg, key, a.cfg.Store(a.home)); err != nil || pr.Bundles != 1 || pr.Machines[0] != "workstation" {
 		t.Fatalf("A pulling B: %+v %v", pr, err)
 	}
 }
@@ -429,10 +429,10 @@ func TestPullWrongKey(t *testing.T) {
 	folder := t.TempDir()
 	a := newMachine(t, folder, "a", nil)
 	b := newMachine(t, folder, "b", nil)
-	if _, err := Push(a.home, a.cfg, newKey(t), a.cfg.Store(), a.roots, time.Now()); err != nil {
+	if _, err := Push(a.home, a.cfg, newKey(t), a.cfg.Store(a.home), a.roots, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	pr, err := Pull(b.home, b.cfg, newKey(t), b.cfg.Store())
+	pr, err := Pull(b.home, b.cfg, newKey(t), b.cfg.Store(b.home))
 	if err != nil || len(pr.Failed) != 1 || !strings.Contains(pr.Failed[0].Error, ErrWrongKey.Error()) {
 		t.Fatalf("pull = %+v, %v; want one failed bundle with the wrong-key error", pr, err)
 	}
@@ -455,7 +455,7 @@ func TestPullMachineMismatch(t *testing.T) {
 	if err := NewFolder(folder).Write(name, data); err != nil {
 		t.Fatal(err)
 	}
-	pr, err := Pull(b.home, b.cfg, key, b.cfg.Store())
+	pr, err := Pull(b.home, b.cfg, key, b.cfg.Store(b.home))
 	if err != nil || len(pr.Failed) != 1 || !strings.Contains(pr.Failed[0].Error, "says it is from machine 1111111111111111") {
 		t.Fatalf("pull = %+v, %v", pr, err)
 	}
@@ -471,14 +471,14 @@ func TestPullOutOfOrder(t *testing.T) {
 	id := "a1b2c3d4-0000-4000-8000-00000000bbbb"
 	sess := writeSession(t, a.claude, id, "/home/dev/x", "first version prompt")
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
-	r1, err := Push(a.home, a.cfg, key, a.cfg.Store(), a.roots, now)
+	r1, err := Push(a.home, a.cfg, key, a.cfg.Store(a.home), a.roots, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeSession(t, a.claude, id, "/home/dev/x", "first version prompt", "second version prompt")
 	later := time.Now().Add(time.Hour)
 	_ = os.Chtimes(sess, later, later)
-	r2, err := Push(a.home, a.cfg, key, a.cfg.Store(), a.roots, now.Add(time.Minute))
+	r2, err := Push(a.home, a.cfg, key, a.cfg.Store(a.home), a.roots, now.Add(time.Minute))
 	if err != nil || len(r2.Bundles) != 1 {
 		t.Fatalf("%+v %v", r2, err)
 	}
@@ -486,7 +486,7 @@ func TestPullOutOfOrder(t *testing.T) {
 	// B's copy of the folder only has the newer bundle so far.
 	bf := t.TempDir()
 	cp := func(name string) {
-		data, err := a.cfg.Store().Read(name)
+		data, err := a.cfg.Store(a.home).Read(name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -496,14 +496,14 @@ func TestPullOutOfOrder(t *testing.T) {
 	}
 	cp(r2.Bundles[0])
 	b := newMachine(t, bf, "ws", nil)
-	if _, err := Pull(b.home, b.cfg, key, b.cfg.Store()); err != nil {
+	if _, err := Pull(b.home, b.cfg, key, b.cfg.Store(b.home)); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(pulledSessions(t, b.home)[id].Messages); n != 2 {
 		t.Fatalf("after newer bundle: %d messages", n)
 	}
 	cp(r1.Bundles[0]) // the older one arrives late
-	pr, err := Pull(b.home, b.cfg, key, b.cfg.Store())
+	pr, err := Pull(b.home, b.cfg, key, b.cfg.Store(b.home))
 	if err != nil || pr.Bundles != 1 || pr.Older == 0 {
 		t.Fatalf("late pull: %+v %v", pr, err)
 	}
@@ -523,7 +523,7 @@ func TestPullBadBundleDoesNotBlock(t *testing.T) {
 	folder := t.TempDir()
 	key := newKey(t)
 	a := newMachine(t, folder, "laptop", nil)
-	if _, err := Push(a.home, a.cfg, key, a.cfg.Store(), a.roots, time.Now()); err != nil {
+	if _, err := Push(a.home, a.cfg, key, a.cfg.Store(a.home), a.roots, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	// A bundle from a machine set up with another key, sorting first, and a
@@ -537,12 +537,12 @@ func TestPullBadBundleDoesNotBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := newMachine(t, folder, "ws", nil)
-	pr, err := Pull(b.home, b.cfg, key, b.cfg.Store())
+	pr, err := Pull(b.home, b.cfg, key, b.cfg.Store(b.home))
 	if err != nil || pr.Sessions != 7 || pr.Bundles != 1 || len(pr.Failed) != 2 || pr.Failed[0].Name != bad {
 		t.Fatalf("first pull: %+v %v", pr, err)
 	}
 	// Next pull: the good bundle is done, the bad ones are tried again.
-	pr, err = Pull(b.home, b.cfg, key, b.cfg.Store())
+	pr, err = Pull(b.home, b.cfg, key, b.cfg.Store(b.home))
 	if err != nil || pr.Bundles != 0 || pr.Skipped != 1 || len(pr.Failed) != 2 {
 		t.Fatalf("second pull: %+v %v", pr, err)
 	}
@@ -560,7 +560,7 @@ func TestBundleSplit(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		writeSession(t, a.claude, fmt.Sprintf("b0000000-0000-4000-8000-%012d", i), "/x", big)
 	}
-	res, err := Push(a.home, a.cfg, key, a.cfg.Store(), a.roots, time.Now())
+	res, err := Push(a.home, a.cfg, key, a.cfg.Store(a.home), a.roots, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -568,7 +568,7 @@ func TestBundleSplit(t *testing.T) {
 		t.Fatalf("push: sent %d in %d bundles, want 5 in 3+", res.Sent, len(res.Bundles))
 	}
 	b := newMachine(t, folder, "b", nil)
-	if pr, err := Pull(b.home, b.cfg, key, b.cfg.Store()); err != nil || pr.Sessions != 5 {
+	if pr, err := Pull(b.home, b.cfg, key, b.cfg.Store(b.home)); err != nil || pr.Sessions != 5 {
 		t.Fatalf("pull: %+v %v", pr, err)
 	}
 }
