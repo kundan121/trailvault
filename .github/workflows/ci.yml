@@ -23,6 +23,16 @@ jobs:
         with:
           version: v2.5.0
 
+  goreleaser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "~> v2.20"
+          args: check
+
   test:
     strategy:
       fail-fast: false
