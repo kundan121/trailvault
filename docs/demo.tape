@@ -14,6 +14,7 @@ Hide
 Type "export PATH=$PWD/dist/demo:$PATH TRAILVAULT_DB=/tmp/demo.db" Enter
 Type "trailvault index --claude-dir testdata/sessions/claude --codex-dir testdata/sessions/codex >/dev/null" Enter
 Type "clear" Enter
+Sleep 500ms
 Show
 
 Type "trailvault tui --no-index" Sleep 400ms Enter

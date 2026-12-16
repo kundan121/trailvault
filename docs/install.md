@@ -11,7 +11,9 @@ plus `checksums.txt`. Download the one for your machine, check it, unpack it
 and put `trailvault` (or `trailvault.exe`) somewhere on your PATH.
 
 ```
-sha256sum -c checksums.txt --ignore-missing
+sha256sum -c checksums.txt --ignore-missing          # Linux
+shasum -a 256 -c checksums.txt --ignore-missing      # macOS
+Get-FileHash .\trailvault_<version>_windows_amd64.zip  # Windows: compare with checksums.txt
 ```
 
 On macOS the binary isn't signed or notarized, so Gatekeeper may block the
@@ -38,7 +40,7 @@ With Go 1.23 or newer:
 go install github.com/kundan121/trailvault/cmd/trailvault@latest
 ```
 
-## Making a release (for me)
+## Making a release (maintainers)
 
 Releases are built by GoReleaser from `.goreleaser.yaml`. Before tagging,
 check the config and build everything locally, in Docker:

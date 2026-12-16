@@ -20,7 +20,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go test ./...
+      # Tags should only go on main commits that passed CI on all three OSes;
+      # this is a last check on Linux.
+      - run: go test -race ./...
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
