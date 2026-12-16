@@ -170,6 +170,9 @@ func (g *Git) hasRef(ref string) (bool, error) {
 	return g.ok("rev-parse", "-q", "--verify", ref+"^{commit}")
 }
 
+// Branch is the branch bundles go to, with the default filled in.
+func (g *Git) Branch() string { return g.branch }
+
 // OtherBranches returns the remote's branches as of the last Fetch, but
 // only when this machine's branch isn't among them. A non-empty result
 // usually means a mistyped --branch: this machine would see nothing from

@@ -258,6 +258,12 @@ func TestGitIgnoresUserSigningAndHooks(t *testing.T) {
 	}
 }
 
+func TestGitBranchDefault(t *testing.T) {
+	if b := NewGit("x", "", t.TempDir()).Branch(); b != DefaultGitBranch {
+		t.Fatalf("Branch() = %q, want %q", b, DefaultGitBranch)
+	}
+}
+
 func TestValidBranch(t *testing.T) {
 	for _, b := range []string{"main", "master", "sync/laptop", "v1.2", "_x", "a-b_c.d"} {
 		if !ValidBranch(b) {

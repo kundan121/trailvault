@@ -148,7 +148,7 @@ $TRAILVAULT_PASSPHRASE, or asked for).`, a.stderr)
 		}
 		if len(others) > 0 {
 			_, _ = fmt.Fprintf(a.stderr, "warning: the repo has no branch %q, only %s.\nIf your other machines sync to one of those, set git.branch in %s.\n",
-				*branch, strings.Join(others, ", "), tsync.ConfigPath(home))
+				g.Branch(), strings.Join(others, ", "), tsync.ConfigPath(home))
 		}
 	}
 
