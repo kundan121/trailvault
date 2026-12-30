@@ -21,7 +21,7 @@ jobs:
       - run: go vet ./...
       - uses: golangci/golangci-lint-action@v8
         with:
-          version: v2.5.0
+          version: v2.9.0
 
   goreleaser:
     runs-on: ubuntu-latest

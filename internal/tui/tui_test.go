@@ -3,14 +3,15 @@ package tui
 import (
 	"bytes"
 	"errors"
+	"image/color"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/exp/teatest"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/exp/teatest/v2"
 
 	"github.com/kundan121/trailvault/internal/fixtures"
 	"github.com/kundan121/trailvault/internal/index"
@@ -119,14 +120,14 @@ func TestBrowseSearchReadExport(t *testing.T) {
 	// The preview pane shows the selected session once it's loaded.
 	scr.waitFor(t, "session: 019a4c2e-7b1d-7f30-9a52-3c8e1d0f2a11")
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	scr.waitFor(t, "q back")
 	tm.Type("e")
 	scr.waitFor(t, "exported 019a4c2e")
 	tm.Type("q")
 	scr.waitFor(t, "enter read")
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlC})
+	tm.Send(ctrl('c'))
 	tm.WaitFinished(t, teatest.WithFinalTimeout(5*time.Second))
 	m := tm.FinalModel(t).(Model)
 	if m.mode != listMode || len(m.hits) != 1 || m.hits[0].ID != "019a4c2e-7b1d-7f30-9a52-3c8e1d0f2a11" {
@@ -144,7 +145,7 @@ func TestFilterTokens(t *testing.T) {
 	scr.waitFor(t, "3 sessions")
 	tm.Type(" since:soon")
 	scr.waitFor(t, "bad since")
-	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlC})
+	tm.Send(ctrl('c'))
 	tm.WaitFinished(t, teatest.WithFinalTimeout(5*time.Second))
 	m := tm.FinalModel(t).(Model)
 	for _, h := range m.hits {
@@ -153,6 +154,11 @@ func TestFilterTokens(t *testing.T) {
 		}
 	}
 }
+
+// press is a typed character, ctrl the same key with Control held.
+func press(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
+
+func ctrl(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
 
 // fake is a backend with canned hits.
 func fake(n int) Backend {
@@ -185,7 +191,7 @@ func results(seq int, b Backend) resultsMsg {
 func TestStaleResultsIgnored(t *testing.T) {
 	be := fake(3)
 	m := send(New(be, ""), tea.WindowSizeMsg{Width: 120, Height: 30})
-	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")}, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	m = send(m, press('x'), press('y'))
 	if m.seq != 2 {
 		t.Fatalf("seq %d after two keys", m.seq)
 	}
@@ -207,26 +213,26 @@ func TestStaleResultsIgnored(t *testing.T) {
 func TestLateResultsKeepReaderSession(t *testing.T) {
 	be := fake(2) // a-id, b-id
 	m := send(New(be, ""), tea.WindowSizeMsg{Width: 120, Height: 30}, results(0, be))
-	m = send(m, tea.KeyMsg{Type: tea.KeyDown})
-	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")}) // starts search seq 1
-	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m = send(m, press('x')) // starts search seq 1
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = send(m, loadedMsg{id: "b-id", s: &model.Session{ID: "b-id", Title: "session b"}})
 	m = send(m, resultsMsg{seq: 1, hits: []index.Hit{{ID: "c-id", Title: "session c"}}})
 	if m.mode != readMode || m.open.ID != "b-id" {
 		t.Fatalf("mode %v, open %q", m.mode, m.open.ID)
 	}
-	if v := m.View(); !strings.Contains(v, "session b") || strings.Contains(v, "session c") {
+	if v := m.screen(); !strings.Contains(v, "session b") || strings.Contains(v, "session c") {
 		t.Errorf("reader shows the wrong session:\n%s", v)
 	}
 	var got string
 	m.be.Export = func(s *model.Session) (string, error) { got = s.ID; return "ok", nil }
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("e")})
+	_, cmd := m.Update(press('e'))
 	cmd()
 	if got != "b-id" {
 		t.Errorf("exported %q, want b-id", got)
 	}
 	// Back in the list, the newer results are there.
-	m = send(m, tea.KeyMsg{Type: tea.KeyEsc})
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if len(m.hits) != 1 || m.hits[0].ID != "c-id" {
 		t.Errorf("list hits %v", m.hits)
 	}
@@ -235,7 +241,7 @@ func TestLateResultsKeepReaderSession(t *testing.T) {
 func TestCursorAndScroll(t *testing.T) {
 	be := fake(20)
 	m := send(New(be, ""), tea.WindowSizeMsg{Width: 120, Height: 11}, results(0, be)) // 3 rows visible
-	up, down := tea.KeyMsg{Type: tea.KeyUp}, tea.KeyMsg{Type: tea.KeyDown}
+	up, down := tea.KeyPressMsg{Code: tea.KeyUp}, tea.KeyPressMsg{Code: tea.KeyDown}
 	m = send(m, up)
 	if m.cursor != 0 {
 		t.Errorf("cursor %d above the top", m.cursor)
@@ -252,7 +258,7 @@ func TestCursorAndScroll(t *testing.T) {
 	if m.cursor != 19 {
 		t.Errorf("cursor %d past the end", m.cursor)
 	}
-	if v := m.View(); !strings.Contains(v, "session t") || strings.Contains(v, "session a\n") {
+	if v := m.screen(); !strings.Contains(v, "session t") || strings.Contains(v, "session a\n") {
 		t.Errorf("view doesn't follow the cursor:\n%s", v)
 	}
 }
@@ -260,7 +266,7 @@ func TestCursorAndScroll(t *testing.T) {
 func TestNarrowHasNoPreview(t *testing.T) {
 	be := fake(2)
 	m := send(New(be, ""), tea.WindowSizeMsg{Width: 60, Height: 20}, results(0, be))
-	if _, pw := m.paneWidths(); pw != 0 || strings.Contains(m.View(), "│") {
+	if _, pw := m.paneWidths(); pw != 0 || strings.Contains(m.screen(), "│") {
 		t.Error("narrow terminal should not split")
 	}
 	m = send(m, tea.WindowSizeMsg{Width: 120, Height: 20})
@@ -271,12 +277,12 @@ func TestNarrowHasNoPreview(t *testing.T) {
 
 func TestEscClearsThenQuits(t *testing.T) {
 	m := send(New(fake(1), "auth"), tea.WindowSizeMsg{Width: 100, Height: 20})
-	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	m = next.(Model)
 	if m.input.Value() != "" || cmd == nil {
 		t.Fatalf("first esc should clear the query and search again (value %q)", m.input.Value())
 	}
-	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	_, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if cmd == nil {
 		t.Fatal("second esc should quit")
 	}
@@ -288,20 +294,48 @@ func TestEscClearsThenQuits(t *testing.T) {
 func TestExportErrorShown(t *testing.T) {
 	be := fake(1)
 	m := send(New(be, ""), tea.WindowSizeMsg{Width: 100, Height: 20}, results(0, be))
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
+	_, cmd := m.Update(ctrl('e'))
 	if cmd == nil {
 		t.Fatal("ctrl+e did nothing")
 	}
 	m = send(m, cmd())
-	if !strings.Contains(m.View(), "export failed: disk full") {
-		t.Errorf("error not shown:\n%s", m.View())
+	if !strings.Contains(m.screen(), "export failed: disk full") {
+		t.Errorf("error not shown:\n%s", m.screen())
 	}
 }
 
 func TestEmptyIndexMessage(t *testing.T) {
 	m := send(New(fake(0), ""), tea.WindowSizeMsg{Width: 100, Height: 20}, resultsMsg{seq: 0})
-	if !strings.Contains(m.View(), "trailvault index") {
-		t.Errorf("no hint for an empty index:\n%s", m.View())
+	if !strings.Contains(m.screen(), "trailvault index") {
+		t.Errorf("no hint for an empty index:\n%s", m.screen())
+	}
+}
+
+// Bubble Tea sends a paste as its own message, not as key presses.
+func TestPasteSearches(t *testing.T) {
+	m := send(New(fake(2), ""), tea.WindowSizeMsg{Width: 120, Height: 30})
+	next, cmd := m.Update(tea.PasteMsg{Content: "rate limiter"})
+	m = next.(Model)
+	if m.input.Value() != "rate limiter" || m.seq != 1 || cmd == nil {
+		t.Fatalf("value %q, seq %d after a paste", m.input.Value(), m.seq)
+	}
+	m = send(m, results(1, fake(2)), tea.KeyPressMsg{Code: tea.KeyEnter}, tea.PasteMsg{Content: "x"})
+	if m.input.Value() != "rate limiter" || m.seq != 1 {
+		t.Errorf("paste in the reader changed the query to %q", m.input.Value())
+	}
+}
+
+func TestBackgroundColorPicksStyles(t *testing.T) {
+	defer func() { styles = newStyles(true) }()
+	dim := func() string { return styles.dim.Render("x") }
+	dark := dim()
+	send(New(fake(0), ""), tea.BackgroundColorMsg{Color: color.White})
+	if dim() == dark {
+		t.Error("light background kept the dark colours")
+	}
+	send(New(fake(0), ""), tea.BackgroundColorMsg{Color: color.Black})
+	if dim() != dark {
+		t.Error("dark background didn't restore the dark colours")
 	}
 }
 

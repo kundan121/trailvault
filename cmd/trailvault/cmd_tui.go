@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/kundan121/trailvault/internal/model"
 	"github.com/kundan121/trailvault/internal/redact"
@@ -57,7 +57,7 @@ redacted. Keep that in mind before sharing your screen.`, a.stderr)
 		Load:   parseHit,
 		Export: func(s *model.Session) (string, error) { return exportToDir(s, dir) },
 	}, strings.Join(words, " "))
-	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {
+	if _, err := tea.NewProgram(m).Run(); err != nil {
 		return a.errorf("tui: %v", err)
 	}
 	return 0

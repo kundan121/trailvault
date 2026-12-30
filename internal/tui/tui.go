@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textinput"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/kundan121/trailvault/internal/filter"
 	"github.com/kundan121/trailvault/internal/index"
@@ -113,8 +113,13 @@ func New(be Backend, query string) Model {
 	in.Prompt = "search: "
 	in.Placeholder = "words, agent:codex, project:name, since:7d"
 	in.CharLimit = 256
+	in.SetStyles(inputStyles())
 	in.SetValue(query)
 	in.Focus()
+	preview, reader := viewport.New(), viewport.New()
+	// Long lines are wrapped, so there's nothing to scroll sideways to.
+	preview.SetHorizontalStep(0)
+	reader.SetHorizontalStep(0)
 	return Model{
 		be:       be,
 		input:    in,
@@ -122,14 +127,15 @@ func New(be Backend, query string) Model {
 		loadErrs: map[string]error{},
 		loading:  map[string]bool{},
 		rendered: map[string]string{},
-		preview:  viewport.New(0, 0),
-		reader:   viewport.New(0, 0),
+		preview:  preview,
+		reader:   reader,
 	}
 }
 
-// Init runs the first search straight away.
+// Init runs the first search straight away and asks the terminal for its
+// background colour.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(textinput.Blink, m.searchCmd(m.seq, m.input.Value()))
+	return tea.Batch(textinput.Blink, tea.RequestBackgroundColor, m.searchCmd(m.seq, m.input.Value()))
 }
 
 func (m Model) searchCmd(seq int, line string) tea.Cmd {
@@ -176,11 +182,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.layout()
 		return m, nil
-	case tea.KeyMsg:
+	case tea.BackgroundColorMsg:
+		styles = newStyles(msg.IsDark())
+		return m, nil
+	case tea.KeyPressMsg:
 		if m.mode == readMode {
 			return m.readKey(msg)
 		}
 		return m.listKey(msg)
+	case tea.PasteMsg:
+		m.status = ""
+		if m.mode == readMode {
+			return m, nil
+		}
+		return m.typed(msg)
 	case searchTickMsg:
 		if msg.seq != m.seq {
 			return m, nil // more typing came after this one
@@ -217,7 +232,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m Model) listKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) listKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.status = ""
 	switch msg.String() {
 	case "ctrl+c":
@@ -252,6 +267,12 @@ func (m Model) listKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	return m.typed(msg)
+}
+
+// typed hands a key press or paste to the search box, and searches again if
+// the text changed.
+func (m Model) typed(msg tea.Msg) (tea.Model, tea.Cmd) {
 	before := m.input.Value()
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
@@ -261,7 +282,7 @@ func (m Model) listKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m Model) readKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) readKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.status = ""
 	switch msg.String() {
 	case "ctrl+c":
@@ -335,13 +356,15 @@ func (m *Model) ensureLoaded(h index.Hit) tea.Cmd {
 // layout sizes the panes after a resize.
 func (m *Model) layout() {
 	_, pw := m.paneWidths()
-	m.input.Width = max(10, m.width-len(m.input.Prompt)-24)
+	m.input.SetWidth(max(10, m.width-len(m.input.Prompt)-24))
 	bodyH := max(1, m.height-2)
-	if pw != m.preview.Width {
+	if pw != m.preview.Width() {
 		m.rendered = map[string]string{}
 	}
-	m.preview.Width, m.preview.Height = pw, bodyH
-	m.reader.Width, m.reader.Height = m.width, max(1, m.height-2-m.helpHeight())
+	m.preview.SetWidth(pw)
+	m.preview.SetHeight(bodyH)
+	m.reader.SetWidth(m.width)
+	m.reader.SetHeight(max(1, m.height-2-m.helpHeight()))
 	if rows := m.visibleRows(); m.cursor >= m.top+rows {
 		m.top = m.cursor - rows + 1
 	}
@@ -370,8 +393,8 @@ func (m Model) helpHeight() int {
 
 // refresh puts the current session's text into the preview and reader.
 func (m *Model) refresh() {
-	if m.mode == readMode && m.reader.Width > 0 && m.readerFor != m.open.ID {
-		m.reader.SetContent(m.sessionText(m.open, m.reader.Width, false))
+	if m.mode == readMode && m.reader.Width() > 0 && m.readerFor != m.open.ID {
+		m.reader.SetContent(m.sessionText(m.open, m.reader.Width(), false))
 		m.reader.GotoTop()
 		if m.sessions[m.open.ID] != nil || m.loadErrs[m.open.ID] != nil {
 			m.readerFor = m.open.ID
@@ -383,8 +406,8 @@ func (m *Model) refresh() {
 		m.previewFor = ""
 		return
 	}
-	if m.preview.Width > 0 && m.previewFor != h.ID {
-		m.preview.SetContent(m.sessionText(h, m.preview.Width, true))
+	if m.preview.Width() > 0 && m.previewFor != h.ID {
+		m.preview.SetContent(m.sessionText(h, m.preview.Width(), true))
 		m.preview.GotoTop()
 		if m.sessions[h.ID] != nil || m.loadErrs[h.ID] != nil {
 			m.previewFor = h.ID
@@ -417,7 +440,13 @@ func (m *Model) sessionText(h index.Hit, width int, short bool) string {
 }
 
 // View draws the screen.
-func (m Model) View() string {
+func (m Model) View() tea.View {
+	v := tea.NewView(m.screen())
+	v.AltScreen = true
+	return v
+}
+
+func (m Model) screen() string {
 	if m.width == 0 {
 		return ""
 	}

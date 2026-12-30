@@ -34,7 +34,7 @@ Not yet. A tap may come later.
 
 ## From source
 
-With Go 1.23 or newer:
+With Go 1.26 or newer:
 
 ```
 go install github.com/kundan121/trailvault/cmd/trailvault@latest

@@ -199,10 +199,10 @@ bundles by hand. Do that only after every machine has pulled them.
 
   ```
   run() { docker run --rm -v "$PWD:/src:ro" -v "$PWD/scripts:/scripts:ro" -v "$OUT:/out" -v "$KEYS:/keys" "$@"; }
-  run golang:1.23 sh /scripts/e2e-sync.sh build
-  run --hostname laptop -v "$SHARED:/shared" golang:1.23 sh /scripts/e2e-sync.sh a
-  run --hostname workstation -v "$SHARED:/shared" golang:1.23 sh /scripts/e2e-sync.sh b
-  run -v "$SHARED:/shared:ro" golang:1.23 sh /scripts/e2e-sync.sh check
+  run golang:1.26 sh /scripts/e2e-sync.sh build
+  run --hostname laptop -v "$SHARED:/shared" golang:1.26 sh /scripts/e2e-sync.sh a
+  run --hostname workstation -v "$SHARED:/shared" golang:1.26 sh /scripts/e2e-sync.sh b
+  run -v "$SHARED:/shared:ro" golang:1.26 sh /scripts/e2e-sync.sh check
   ```
 
   Add `-e SYNC_BACKEND=git` to each `run` to do the same through a bare repo

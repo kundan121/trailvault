@@ -57,7 +57,7 @@ It will miss a secret with no recognisable shape. Treat it as a safety net.
   only, `testdata` skipped):
 
   ```sh
-  docker run --rm -v "$PWD":/src -w /src golang:1.25-bookworm sh -c \
+  docker run --rm -v "$PWD":/src -w /src golang:1.26-bookworm sh -c \
     'TRAILVAULT_FP_DIR=$(go env GOROOT)/src go test -run FalsePositiveRate -v ./internal/redact/'
   ```
 
