@@ -21,7 +21,7 @@ What it doesn't do: it doesn't write synced sessions back into `~/.claude` or `~
 
 ## Install
 
-Grab an archive for your OS and arch from the releases page, check it against `checksums.txt`, and put `trailvault` on your PATH. On Windows there's a Scoop manifest attached to each release. With Go 1.23+:
+Grab an archive for your OS and arch from the releases page, check it against `checksums.txt`, and put `trailvault` on your PATH. On Windows there's a Scoop manifest attached to each release. With Go 1.26+:
 
 ```
 go install github.com/kundan121/trailvault/cmd/trailvault@latest

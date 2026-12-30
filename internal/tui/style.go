@@ -3,22 +3,44 @@ package tui
 import (
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textinput"
+	"charm.land/lipgloss/v2"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/kundan121/trailvault/internal/index"
 )
 
-var styles = struct {
+type styleSet struct {
 	title, selTitle, marker, dim, match, err, status lipgloss.Style
-}{
-	title:    lipgloss.NewStyle(),
-	selTitle: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.AdaptiveColor{Light: "#5a3fc0", Dark: "#b4a3ff"}),
-	marker:   lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#5a3fc0", Dark: "#b4a3ff"}),
-	dim:      lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#6b6b6b", Dark: "#8a8a8a"}),
-	match:    lipgloss.NewStyle().Bold(true).Foreground(lipgloss.AdaptiveColor{Light: "#a15c00", Dark: "#ffcf5c"}),
-	err:      lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#b00020", Dark: "#ff6b6b"}),
-	status:   lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#1b7f3b", Dark: "#7ee2a0"}),
+}
+
+// styles start out for a dark background. Update replaces them once the
+// terminal says what its background is.
+var styles = newStyles(true)
+
+func newStyles(isDark bool) styleSet {
+	pick := lipgloss.LightDark(isDark)
+	fg := func(light, dark string) lipgloss.Style {
+		return lipgloss.NewStyle().Foreground(pick(lipgloss.Color(light), lipgloss.Color(dark)))
+	}
+	return styleSet{
+		title:    lipgloss.NewStyle(),
+		selTitle: fg("#5a3fc0", "#b4a3ff").Bold(true),
+		marker:   fg("#5a3fc0", "#b4a3ff"),
+		dim:      fg("#6b6b6b", "#8a8a8a"),
+		match:    fg("#a15c00", "#ffcf5c").Bold(true),
+		err:      fg("#b00020", "#ff6b6b"),
+		status:   fg("#1b7f3b", "#7ee2a0"),
+	}
+}
+
+// inputStyles keeps the prompt and cursor in the terminal's own colour; the
+// Bubbles defaults would grey them.
+func inputStyles() textinput.Styles {
+	s := textinput.DefaultDarkStyles()
+	s.Focused.Prompt = lipgloss.NewStyle()
+	s.Cursor.Color = lipgloss.NoColor{}
+	return s
 }
 
 // oneLine turns newlines and tabs into spaces.
